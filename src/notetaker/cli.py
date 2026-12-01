@@ -3424,14 +3424,17 @@ def run_serve(args: argparse.Namespace) -> int:
         print(f"Invalid configuration:\n{error}")
         return 1
 
-    from notetaker.jobs import transcribe_runner
+    from notetaker.jobs import notes_runner, transcribe_runner
 
     model_name = args.model or settings.whisper_model
-    app = create_app(runner=transcribe_runner(model_name=model_name))
+    # notes_runner adds the optional notes stage (Step 7.1b) for uploads that
+    # ask for it with `steps=...`; transcript-only uploads are unchanged.
+    app = create_app(runner=notes_runner(transcribe_runner(model_name=model_name)))
     print(
         f"Serving on http://{args.host}:{args.port} (docs at /docs), "
         f"transcribing with {describe_model(model_name)}; "
-        f"jobs in {settings.output_dir / 'jobs'}"
+        f"{settings.api_workers} worker(s), up to {settings.api_max_queued} "
+        f"queued; jobs in {settings.output_dir / 'jobs'}"
     )
     uvicorn.run(app, host=args.host, port=args.port)
     return 0

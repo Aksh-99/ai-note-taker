@@ -4,6 +4,29 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-11-30 · Step 7.2: Background job queue for transcription
+
+**What I did**
+- New module `src/notetaker/job_queue.py` with `JobQueue(store, runner, workers=1, max_pending=None, max_attempts=2)`:
+  - A first-in, first-out line of job ids and a fixed number of worker threads that take the oldest one and run it, so at most `workers` transcriptions run at once
+  - `submit` returns how many jobs are ahead; `position(job_id)` answers the same later; submitting a job that is already waiting or running does nothing, so a job can never run twice at once
+  - `max_pending` caps the line: past it `submit` raises `QueueFullError`
+  - `recover()` for server start: "queued" jobs are queued again, oldest first; "running" jobs (the server stopped mid-job) are retried until they have been tried `max_attempts` times, then marked "failed" so one bad file cannot crash the server on every restart
+  - `stop()` lets the running job finish and leaves waiting jobs "queued" on disk for the next `recover()`; `stats()` and `join(timeout)` for monitoring and tests
+- `Job` gained `attempts`, counted by `run_job`; `JobStore` gained `delete`
+- API: `FastAPI BackgroundTasks` replaced by the queue. A lifespan hook runs `recover()` and starts the workers at server start and stops them at shutdown. `GET /jobs/{id}` and the `POST /jobs` reply now include `queue_position`; a full line gives 503 with `Retry-After: 60`, checked before the upload is saved (and the upload is removed if another request took the last place meanwhile); `/health` reports `{"workers", "pending", "running"}`
+- New settings `NOTETAKER_API_WORKERS` (1) and `NOTETAKER_API_MAX_QUEUED` (20), in `.env.example`
+- Fixed a gap from 7.1b: `notetaker serve` used the plain transcription runner, so `steps=all` uploads to the real server produced no notes. It now wraps it in `notes_runner`, and a test checks this
+- 18 new tests (`tests/test_job_queue.py` and 4 in `tests/test_api.py`): oldest-first order, never more than `workers` at once, positions, the full-line limit, no double runs, a failing or deleted job not killing the worker, restart recovery with the retry cap, stop then resume, and through HTTP: position, 503 + Retry-After with nothing left on disk, settings, and startup recovery. Blocking fake runners with timeouts make the threading tests deterministic; ran them 25 times in a row with no flakes. `make check` passes (1124 tests, lint clean). Also started the real server and checked `/health` and the new schema fields
+
+**How it works**
+Before, every upload started its own transcription right away, so five uploads meant five Whisper models fighting over one CPU and its memory. Now uploads join a line. A small pool of worker threads (one by default) sleeps until there is work, takes the oldest job, runs it and goes back for the next. The threads share the line safely through a `threading.Condition`: a lock plus a "doorbell". Every change to the line happens while holding the lock, so two workers can never take the same job; a worker with nothing to do calls `wait()`, which releases the lock and sleeps until `submit` rings the bell. Threads (not processes) are enough because the heavy parts, CTranslate2 inside faster-whisper, ffmpeg and waiting for the LLM, run outside Python's global interpreter lock. Because the job records already live on disk, a restart loses nothing: at startup the queue reads them back and re-queues what was unfinished, with a retry cap as a guard against a "poison" job that crashes the server each time. A full line answers 503 with a Retry-After header, the standard HTTP way to say "busy, come back in a minute", which is better than silently accepting work that would wait for hours.
+
+**Next up**
+Step 7.3: web UI (Gradio): upload, view notes, flashcards, search.
+
+---
+
 ## 2026-11-27 · Step 7.1b: Notes for API jobs
 
 **What I did**

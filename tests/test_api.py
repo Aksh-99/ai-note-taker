@@ -1,16 +1,18 @@
 """Tests for the FastAPI app (notetaker.api) and `notetaker serve`.
 
 FastAPI's TestClient calls the app in-process, with no network and no
-server. Background tasks run right after each response, before the client
-call returns, so a job is already finished when the next request is made.
+server. Jobs run on the app's worker threads (Step 7.2); the `upload`
+helper waits for the queue to empty, so a job is finished when it returns.
 No real Whisper model is loaded: tests pass fake runners or a fake model.
 """
 
 from __future__ import annotations
 
+import io
 import shutil
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -78,7 +80,14 @@ def client_for(store, runner=fake_runner, **kwargs):
 
 
 def upload(client, name="lecture01.mp3", data=b"fake audio", **form):
-    return client.post("/jobs", files={"file": (name, data)}, data=form)
+    """POST a file, then wait for the worker thread to finish the job.
+
+    Jobs run on the API's background queue (Step 7.2), so without the wait
+    the next request could see the job still "queued" or "running".
+    """
+    reply = client.post("/jobs", files={"file": (name, data)}, data=form)
+    assert client.app.state.queue.join(timeout=30), "job did not finish"
+    return reply
 
 
 def test_health():
@@ -243,6 +252,76 @@ def test_end_to_end_real_audio_fake_model(store, tmp_path):
     assert "A tone." in client.get(f"/jobs/{job_id}/files/transcript.md").text
 
 
+# ---- the job queue (Step 7.2) ----------------------------------------------
+
+
+def test_health_reports_queue_counts(store):
+    queue = client_for(store, workers=2).get("/health").json()["queue"]
+    assert queue == {"workers": 2, "pending": 0, "running": 0}
+
+
+def test_queue_position_and_full_queue(store):
+    started, go = threading.Semaphore(0), threading.Event()
+
+    def slow_runner(job, audio_path, out_dir):
+        started.release()
+        assert go.wait(10)
+        return fake_runner(job, audio_path, out_dir)
+
+    client = client_for(store, slow_runner, workers=1, max_queued=1)
+
+    def post(name):  # like upload(), but without waiting for the job
+        return client.post("/jobs", files={"file": (name, b"audio")})
+
+    first = post("a.mp3").json()["id"]
+    assert started.acquire(timeout=10)  # the worker is busy with `first`
+
+    reply = post("b.mp3")
+    assert reply.status_code == 202
+    second = reply.json()["id"]
+    assert reply.json()["queue_position"] == 0
+    status = client.get(f"/jobs/{second}").json()
+    assert (status["status"], status["queue_position"]) == ("queued", 0)
+    assert client.get(f"/jobs/{first}").json()["status"] == "running"
+    assert client.get("/health").json()["queue"]["pending"] == 1
+
+    # The line is full: 503 with Retry-After, and nothing saved on disk.
+    reply = post("c.mp3")
+    assert reply.status_code == 503
+    assert reply.headers["retry-after"] == "60"
+    assert "queue is full" in reply.json()["detail"]
+    assert {p.name for p in store.root.iterdir()} == {first, second}
+
+    go.set()
+    assert client.app.state.queue.join(timeout=10)
+    for job_id in (first, second):
+        status = client.get(f"/jobs/{job_id}").json()
+        assert (status["status"], status["queue_position"]) == ("done", None)
+        assert status["attempts"] == 1
+
+
+def test_queue_limits_come_from_settings(store, monkeypatch):
+    monkeypatch.setenv("NOTETAKER_API_WORKERS", "3")
+    monkeypatch.setenv("NOTETAKER_API_MAX_QUEUED", "7")
+    get_settings.cache_clear()
+    queue = create_app(store, fake_runner).state.queue
+    assert (queue.workers, queue.max_pending) == (3, 7)
+
+
+def test_startup_resumes_unfinished_jobs(store):
+    # Jobs left behind by a "previous run" of the server.
+    waiting = store.create("a.mp3", io.BytesIO(b"x"))
+    interrupted = store.create("b.mp3", io.BytesIO(b"x"))
+    store.update(interrupted.id, status="running", attempts=1)
+
+    # `with TestClient(...)` runs the app's startup and shutdown hooks.
+    with TestClient(create_app(store, fake_runner)) as client:
+        assert client.app.state.queue.join(timeout=10)
+        for job in (waiting, interrupted):
+            assert client.get(f"/jobs/{job.id}").json()["status"] == "done"
+    assert store.get(interrupted.id).attempts == 2
+
+
 # ---- notetaker serve -------------------------------------------------------
 
 
@@ -257,6 +336,8 @@ def test_serve_starts_uvicorn(monkeypatch, capsys):
     assert calls["host"] == "127.0.0.1"
     assert calls["port"] == 8123
     assert "/health" in {route.path for route in calls["app"].routes}
+    # The served app runs the notes stage too, for uploads that ask for it.
+    assert calls["app"].state.queue.runner.__qualname__.startswith("notes_runner")
     out = capsys.readouterr().out
     assert "http://127.0.0.1:8123" in out
     assert "tiny" in out

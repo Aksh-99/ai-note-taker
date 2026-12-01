@@ -100,6 +100,9 @@ class Job(BaseModel):
     # The job is still "done" when the transcript worked: a failed quiz
     # should not throw away a finished transcript and notes.
     step_errors: list[dict[str, str]] = Field(default_factory=list)
+    # Step 7.2: how many times a worker has started this job. Normally 1;
+    # higher if the server stopped mid-job and the queue retried it.
+    attempts: int = 0
 
 
 # A runner does the real work for one job. It receives the job record, the
@@ -232,6 +235,11 @@ class JobStore:
             self._write(job)
         return job
 
+    def delete(self, job_id: str) -> None:
+        """Remove a job and all its files (e.g. an upload the queue refused)."""
+        with self._lock:
+            _remove_tree(self.job_dir(job_id))
+
     def _write(self, job: Job) -> None:
         """Save job.json atomically.
 
@@ -257,7 +265,8 @@ def run_job(store: JobStore, job_id: str, runner: JobRunner) -> Job:
     uncaught error would vanish into the server log and leave the job stuck
     on "running" forever. Recording it lets the user see what went wrong.
     """
-    job = store.update(job_id, status="running", error=None)
+    attempts = store.get(job_id).attempts + 1
+    job = store.update(job_id, status="running", error=None, attempts=attempts)
     try:
         result = runner(job, store.input_path(job), store.job_dir(job_id))
     except Exception as error:  # noqa: BLE001 (see docstring)

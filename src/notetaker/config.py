@@ -160,6 +160,22 @@ class Settings(BaseSettings):
             "is roughly 80 MB as mp3 and about 170 MB as 16 kHz wav."
         ),
     )
+    api_workers: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "How many jobs the API runs at once. Each one loads Whisper, so "
+            "1 suits a laptop or a free CPU host; raise it on a bigger machine."
+        ),
+    )
+    api_max_queued: int = Field(
+        default=20,
+        ge=1,
+        description=(
+            "How many jobs may wait in line. Past this, uploads get a 503 "
+            "'try again later' instead of waiting for hours."
+        ),
+    )
 
     # A "validator" is a hook pydantic runs on a value before storing it.
     # Environment variables are always strings, so a blank line such as

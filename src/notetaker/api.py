@@ -1,12 +1,12 @@
-"""HTTP API for the note taker, built with FastAPI (Steps 7.1a and 7.1b).
+"""HTTP API for the note taker, built with FastAPI (Steps 7.1a, 7.1b, 7.2).
 
 Endpoints (open http://localhost:8000/docs for interactive docs, which
 FastAPI generates automatically from the code below):
 
-    GET  /health                       is the server up?
+    GET  /health                       is the server up? (plus queue counts)
     POST /jobs                         upload a recording, start a job (202)
     GET  /jobs                         list jobs, newest first
-    GET  /jobs/{id}                    one job's status
+    GET  /jobs/{id}                    one job's status and place in line
     GET  /jobs/{id}/transcript         the transcript as JSON, once done
     GET  /jobs/{id}/notes              the study notes as JSON, if requested
     GET  /jobs/{id}/files/{name}       download a result file (e.g. transcript.md)
@@ -19,10 +19,13 @@ The "submit, then poll" pattern:
     request short, which matters because browsers, proxies and free hosting
     platforms cut off requests that stay open too long.
 
-    For now the work runs through FastAPI's `BackgroundTasks` (a function
-    queued to run in the same server process right after the response).
-    Step 7.2 replaces this with a proper job queue so jobs survive restarts
-    and do not compete with requests.
+    The work itself runs on a `JobQueue` (Step 7.2, see job_queue.py): a
+    fixed number of worker threads (NOTETAKER_API_WORKERS, default 1) take
+    jobs oldest first, so ten uploads do not start ten Whisper models at
+    once. While a job waits, GET /jobs/{id} shows its `queue_position`
+    (0 = next). If NOTETAKER_API_MAX_QUEUED jobs are already waiting, an
+    upload gets 503 "Service Unavailable" with a Retry-After header. When
+    the server starts, jobs left unfinished by the last run are queued again.
 
 Notes (Step 7.1b):
     Add the form field `steps=all` (or e.g. `steps=notes,flashcards`) to an
@@ -38,12 +41,13 @@ Run it with `notetaker serve` (needs `pip install -e ".[api]"`).
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import (
-    BackgroundTasks,
     FastAPI,
     File,
     Form,
@@ -58,6 +62,7 @@ from notetaker import __version__
 from notetaker.agent import STEP_ORDER
 from notetaker.config import get_settings
 from notetaker.dates import parse_weekdays
+from notetaker.job_queue import JobQueue, QueueFullError
 from notetaker.jobs import (
     Job,
     JobNotFoundError,
@@ -65,7 +70,6 @@ from notetaker.jobs import (
     JobStore,
     UploadTooLargeError,
     notes_runner,
-    run_job,
     transcribe_runner,
 )
 
@@ -74,6 +78,21 @@ from notetaker.jobs import (
 AUDIO_EXTENSIONS = frozenset(
     {".mp3", ".wav", ".m4a", ".flac", ".ogg", ".opus", ".webm", ".mp4", ".mkv"}
 )
+
+# Seconds a client should wait before retrying when the queue is full. Sent
+# in the standard Retry-After header of the 503 reply.
+RETRY_AFTER_SECONDS = 60
+
+
+class JobView(Job):
+    """A job as the API shows it: the stored record plus its place in line.
+
+    `queue_position` is not saved in job.json, because it changes every time
+    a job ahead finishes; it is looked up from the queue at request time.
+    """
+
+    queue_position: int | None = None
+
 
 # Content types for result downloads, so browsers show them sensibly.
 _MEDIA_TYPES = {
@@ -125,6 +144,8 @@ def create_app(
     runner: JobRunner | None = None,
     *,
     max_upload_mb: float | None = None,
+    workers: int | None = None,
+    max_queued: int | None = None,
 ) -> FastAPI:
     """Build the FastAPI application.
 
@@ -134,18 +155,44 @@ def create_app(
     written to the real outputs folder. Leaving the arguments empty gives the
     real setup (jobs under NOTETAKER_OUTPUT_DIR/jobs, Whisper as the runner,
     followed by the notes pipeline for jobs that ask for it).
+
+    The job queue is kept on `app.state.queue`, so tests and scripts can
+    reach it (for example `app.state.queue.join()` waits for all jobs).
     """
     settings = get_settings()
     store = store or JobStore(settings.output_dir / "jobs")
     runner = runner or notes_runner(transcribe_runner())
     limit_mb = settings.api_max_upload_mb if max_upload_mb is None else max_upload_mb
     max_bytes = int(limit_mb * 1024 * 1024)
+    queue = JobQueue(
+        store,
+        runner,
+        workers=settings.api_workers if workers is None else workers,
+        max_pending=settings.api_max_queued if max_queued is None else max_queued,
+    )
+
+    # A "lifespan" is FastAPI's hook for work at server start and stop. The
+    # code before `yield` runs once when the server starts, the code after
+    # it once when it shuts down. `@asynccontextmanager` turns this
+    # generator function into the object FastAPI expects; it has to be
+    # `async` even though nothing here awaits anything.
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        queue.recover()  # re-queue jobs a previous run left unfinished
+        queue.start()
+        yield
+        queue.stop()
 
     app = FastAPI(
         title="notetaker",
         version=__version__,
         description="AI lecture note taker built on free, open models.",
+        lifespan=lifespan,
     )
+    app.state.queue = queue
+
+    def view(job: Job) -> JobView:
+        return JobView(**job.model_dump(), queue_position=queue.position(job.id))
 
     def get_job_or_404(job_id: str) -> Job:
         try:
@@ -162,13 +209,12 @@ def create_app(
     # `response_model` documents (and filters) what the reply looks like.
 
     @app.get("/health")
-    def health() -> dict[str, str]:
+    def health() -> dict[str, Any]:
         """Cheap liveness check for monitoring and hosting platforms."""
-        return {"status": "ok", "version": __version__}
+        return {"status": "ok", "version": __version__, "queue": queue.stats()}
 
-    @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED, response_model=Job)
+    @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED, response_model=JobView)
     def create_job(
-        background: BackgroundTasks,
         response: Response,
         file: Annotated[UploadFile, File(description="Lecture audio or video")],
         title: Annotated[str | None, Form()] = None,
@@ -188,8 +234,8 @@ def create_app(
         class_days: Annotated[
             str | None, Form(description="e.g. 'mon,wed,fri', for 'next class'")
         ] = None,
-    ) -> Job:
-        """Upload a recording and start transcribing it in the background."""
+    ) -> JobView:
+        """Upload a recording and queue it for transcription."""
         filename = file.filename or ""
         suffix = Path(filename).suffix.lower()
         if suffix not in AUDIO_EXTENSIONS:
@@ -204,6 +250,10 @@ def create_app(
             options = parse_job_options(steps, lecture_date, class_days)
         except ValueError as error:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+        # Refuse early when the line is already full, before spending time
+        # and disk on saving the upload.
+        if queue.is_full():
+            raise queue_full()
         try:
             # `file.file` is the raw upload stream; the store copies it to
             # disk piece by piece, stopping early if it is over the limit.
@@ -222,20 +272,36 @@ def create_app(
         except ValueError as error:  # e.g. an empty file
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
 
-        # Queue the work to run after this response is sent.
-        background.add_task(run_job, store, job.id, runner)
+        try:
+            position = queue.submit(job.id)
+        except QueueFullError:
+            # Another upload took the last place while this one was saving.
+            store.delete(job.id)
+            raise queue_full() from None
         # The Location header is the HTTP convention for "your new thing
         # lives at this URL"; clients can poll it.
         response.headers["Location"] = f"/jobs/{job.id}"
-        return job
+        # `job` is the record as created, so the reply always says "queued",
+        # even if a worker has already picked it up in the meantime.
+        return JobView(**job.model_dump(), queue_position=position)
+
+    def queue_full() -> HTTPException:
+        # 503 "Service Unavailable" + Retry-After is the HTTP way of saying
+        # "busy right now, come back in N seconds".
+        return HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            f"the job queue is full ({queue.max_pending} waiting); "
+            f"try again in about {RETRY_AFTER_SECONDS} seconds",
+            headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        )
 
     @app.get("/jobs")
     def list_jobs() -> dict[str, list[Job]]:
         return {"jobs": store.list()}
 
-    @app.get("/jobs/{job_id}", response_model=Job)
-    def get_job(job_id: str) -> Job:
-        return get_job_or_404(job_id)
+    @app.get("/jobs/{job_id}", response_model=JobView)
+    def get_job(job_id: str) -> JobView:
+        return view(get_job_or_404(job_id))
 
     @app.get("/jobs/{job_id}/transcript")
     def get_transcript(job_id: str) -> Any:

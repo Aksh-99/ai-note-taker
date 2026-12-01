@@ -427,15 +427,17 @@ curl -O http://127.0.0.1:8000/jobs/<id>/files/tasks.ics        # calendar
 
 | Method | Path | What it does |
 |---|---|---|
-| GET | `/health` | liveness check |
-| POST | `/jobs` | upload audio/video (form fields: `file`, optional `title`, `language`, `steps` (`all` or e.g. `notes,quiz`), `lecture_date`, `class_days`); 202 + job |
+| GET | `/health` | liveness check, plus queue counts (workers, waiting, running) |
+| POST | `/jobs` | upload audio/video (form fields: `file`, optional `title`, `language`, `steps` (`all` or e.g. `notes,quiz`), `lecture_date`, `class_days`); 202 + job, or 503 + `Retry-After` if the queue is full |
 | GET | `/jobs` | all jobs, newest first |
-| GET | `/jobs/{id}` | status: `queued`, `running`, `done` or `failed` |
+| GET | `/jobs/{id}` | status (`queued`, `running`, `done` or `failed`) and `queue_position` (0 = next) while waiting |
 | GET | `/jobs/{id}/transcript` | transcript JSON with timestamps (409 until done) |
 | GET | `/jobs/{id}/notes` | structured notes JSON, for jobs uploaded with the notes step |
 | GET | `/jobs/{id}/files/{name}` | download a result file listed in the job's `outputs` |
 
 Each job is a folder under `outputs/jobs/<id>/` holding `job.json`, the upload and the results, so jobs survive a restart. Uploads over `NOTETAKER_API_MAX_UPLOAD_MB` (500 by default) get a 413, unknown file types a 415. If a notes stage fails (or no LLM is configured), the job is still `done` with its transcript, and the reason is listed in `step_errors`.
+
+Jobs run on a background queue: `NOTETAKER_API_WORKERS` worker threads (1 by default, since each loads Whisper) take uploads oldest first, and at most `NOTETAKER_API_MAX_QUEUED` (20) may wait. When the server restarts, jobs that were waiting are queued again and jobs it was in the middle of are retried once; a job that was interrupted twice is marked `failed` instead of crashing the server on every start.
 
 ## Status
 Early development. See [ROADMAP.md](ROADMAP.md) for the plan and [DEVLOG.md](DEVLOG.md) for progress.

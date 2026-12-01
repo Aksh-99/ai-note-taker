@@ -58,7 +58,14 @@ def store(tmp_path):
 
 
 def upload(client, name="lecture21.mp3", data=b"fake audio", **form):
-    return client.post("/jobs", files={"file": (name, data)}, data=form)
+    """POST a file, then wait for the worker thread to finish the job.
+
+    Jobs run on the API's background queue (Step 7.2), so without the wait
+    the next request could see the job still "queued" or "running".
+    """
+    reply = client.post("/jobs", files={"file": (name, data)}, data=form)
+    assert client.app.state.queue.join(timeout=30), "job did not finish"
+    return reply
 
 
 # ---- parsing the form fields ------------------------------------------------
