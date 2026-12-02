@@ -343,6 +343,36 @@ def test_serve_starts_uvicorn(monkeypatch, capsys):
     assert "tiny" in out
 
 
+def test_serve_mounts_web_page_when_gradio_is_installed(monkeypatch, capsys):
+    pytest.importorskip("gradio")
+    calls = {}
+    monkeypatch.setitem(
+        sys.modules,
+        "uvicorn",
+        SimpleNamespace(run=lambda app, **kw: calls.update(app=app)),
+    )
+    assert main(["serve"]) == 0
+    paths = {getattr(route, "path", "") for route in calls["app"].routes}
+    assert "/ui" in paths
+    assert "web page at /ui" in capsys.readouterr().out
+
+    assert main(["serve", "--no-ui"]) == 0
+    assert "/ui" not in {getattr(r, "path", "") for r in calls["app"].routes}
+
+
+def test_serve_without_gradio_still_serves_api(monkeypatch, capsys):
+    calls = {}
+    monkeypatch.setitem(
+        sys.modules,
+        "uvicorn",
+        SimpleNamespace(run=lambda app, **kw: calls.update(app=app)),
+    )
+    monkeypatch.setitem(sys.modules, "gradio", None)  # import gradio fails
+    assert main(["serve"]) == 0
+    assert "/health" in {getattr(r, "path", "") for r in calls["app"].routes}
+    assert "pip install -e '.[ui]'" in capsys.readouterr().out
+
+
 def test_serve_rejects_bad_port(monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "uvicorn", SimpleNamespace(run=None))
     assert main(["serve", "--port", "0"]) == 1

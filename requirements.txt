@@ -1,6 +1,6 @@
 # Dependencies are declared in pyproject.toml. This file just installs the
-# package in editable mode (-e) with its dev tools and the web API extras, so
-# `pip install -r requirements.txt` and `pip install -e ".[dev,api]"` do the
-# same thing.
+# package in editable mode (-e) with its dev tools, the web API and the web
+# page extras, so `pip install -r requirements.txt` and
+# `pip install -e ".[dev,api,ui]"` do the same thing.
 # Editable mode means code changes in src/ take effect without reinstalling.
--e .[dev,api]
+-e .[dev,api,ui]

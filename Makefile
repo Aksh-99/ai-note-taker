@@ -6,10 +6,11 @@
 # .PHONY tells make these targets are commands, not files to build.
 .PHONY: install lint format test check record-fixtures
 
-# Install the package in editable mode plus dev tools (pytest, ruff) and the
-# web API packages (FastAPI, uvicorn), whose tests run in CI.
+# Install the package in editable mode plus dev tools (pytest, ruff), the
+# web API packages (FastAPI, uvicorn) and the web page (Gradio), whose tests
+# run in CI.
 install:
-	pip install -e ".[dev,api]"
+	pip install -e ".[dev,api,ui]"
 
 # Lint (find problems) and verify formatting without changing files.
 lint:

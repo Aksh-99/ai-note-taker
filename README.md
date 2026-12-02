@@ -401,12 +401,20 @@ notetaker quantize-eval --from-runs reports/quantization_runs.json
 
 Each model transcribes the held-out test clips with the same settings, timed after one untimed warm-up call. The table shows size on disk, real-time factor, WER, CER, term recall, the WER change against the first model with a 95% paired bootstrap interval, and "drift": the share of words that differ from the first model's own transcripts, which isolates what rounding changed. The report ends with a pick: the fastest model whose WER is not measurably worse than the reference.
 
-### Web API (Phase 7, in progress)
+### Web page and API (Phase 7, in progress)
 
 ```bash
-pip install -e ".[api]"          # FastAPI + uvicorn (free, open source)
-notetaker serve                  # http://127.0.0.1:8000, interactive docs at /docs
+pip install -e ".[api,ui]"       # FastAPI + uvicorn + Gradio (free, open source)
+notetaker serve                  # web page at http://127.0.0.1:8000/ui, API docs at /docs
 notetaker serve -m tiny --port 9000
+notetaker serve --no-ui          # API only
+```
+
+The web page (Gradio, mounted inside the API server) has two tabs. **Upload**: pick a recording, give it a title, tick the study materials you want (notes, key concepts, flashcards, quiz, tasks) and press Transcribe. **Lectures**: pick a job to see its status and place in line, updating by itself every few seconds, then read the notes and transcript and download every result file. The page and the API share one job store and one queue, so a job uploaded with `curl` shows up on the page and the other way round. Flashcard and quiz views and search across lectures are next (Steps 7.3b and 7.3c).
+
+The same jobs over HTTP:
+
+```bash
 
 # Upload a recording: replies at once with 202 and a job id
 curl -F file=@lecture01.mp3 -F title="Linear Algebra 1" http://127.0.0.1:8000/jobs

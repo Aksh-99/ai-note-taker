@@ -62,7 +62,9 @@ Rule for every step: free/open models only, no paid API keys. Code must run and 
 - [x] 7.1a FastAPI backend for transcription: on-disk job store, `POST /jobs` upload (type + size checks), job status, transcript + file downloads, `notetaker serve`; tests with fake runners
 - [x] 7.1b Notes for API jobs: optional notes stage after transcription (agent pipeline: notes, flashcards, quiz, tasks), results listed in the job and downloadable; tests with a fake LLM
 - [x] 7.2 Background job queue for transcription: worker threads with a concurrency limit, queue position, bounded line (503 + Retry-After), resume unfinished jobs on restart with a retry cap
-- [ ] 7.3 Web UI (Gradio or Streamlit): upload, view notes, flashcards, search
+- [x] 7.3a Web UI (Gradio) mounted in the API at `/ui`: upload with study-material choices, lecture picker, live status and place in line, transcript and notes views, result downloads
+- [ ] 7.3b Web UI: flashcards (flip through cards, Anki CSV download) and an interactive quiz with scoring
+- [ ] 7.3c Web UI: search across lectures (ask a question, answer with timestamped citations, from the Phase 5 index)
 - [ ] 7.4 Dockerfile + docker-compose for local run
 
 ## Phase 8: Ship it

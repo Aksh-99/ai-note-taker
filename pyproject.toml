@@ -68,6 +68,15 @@ api = [
     "uvicorn>=0.29",
 ]
 
+# Web page (ui.py, Step 7.3). Gradio turns Python functions into a browser
+# UI and is mounted inside the FastAPI app at /ui. Free and open source
+# (Apache 2.0); a pure-Python install with no model downloads. ui.py uses
+# gr.Timer and gr.skip, so 5.0 or newer (developed against 6.x):
+#   pip install -e ".[api,ui]"
+ui = [
+    "gradio>=5.0",
+]
+
 # Neural embeddings for search across lectures (embeddings.py). Optional
 # because sentence-transformers pulls in PyTorch, a large download. Without
 # it everything still works with the model-free HashingEmbedder:

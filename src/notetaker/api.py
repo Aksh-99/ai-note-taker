@@ -36,6 +36,11 @@ Notes (Step 7.1b):
     `class_days` (e.g. "mon,wed,fri") help the tasks stage turn "due
     Friday" into a real date.
 
+Web page (Step 7.3):
+    With Gradio installed (`pip install -e ".[ui]"`), `notetaker serve` also
+    mounts a browser page at /ui (see ui.py) that uses the same job store and
+    queue, and a visit to / is sent there.
+
 Run it with `notetaker serve` (needs `pip install -e ".[api]"`).
 """
 
@@ -56,7 +61,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from notetaker import __version__
 from notetaker.agent import STEP_ORDER
@@ -146,6 +151,7 @@ def create_app(
     max_upload_mb: float | None = None,
     workers: int | None = None,
     max_queued: int | None = None,
+    ui: bool = False,
 ) -> FastAPI:
     """Build the FastAPI application.
 
@@ -158,6 +164,9 @@ def create_app(
 
     The job queue is kept on `app.state.queue`, so tests and scripts can
     reach it (for example `app.state.queue.join()` waits for all jobs).
+
+    `ui=True` also mounts the Gradio web page (Step 7.3, ui.py) at /ui and
+    sends visitors of / there. It needs `pip install -e ".[ui]"`.
     """
     settings = get_settings()
     store = store or JobStore(settings.output_dir / "jobs")
@@ -357,5 +366,16 @@ def create_app(
             media_type=_MEDIA_TYPES.get(path.suffix, "application/octet-stream"),
             filename=name,
         )
+
+    if ui:
+        # Imported here so the API alone never needs Gradio installed.
+        from notetaker.ui import UI_PATH, mount_ui
+
+        @app.get("/", include_in_schema=False)
+        def home() -> RedirectResponse:
+            # A browser visiting the bare address lands on the web page.
+            return RedirectResponse(f"{UI_PATH}/")
+
+        app = mount_ui(app, store, queue, max_bytes=max_bytes)
 
     return app

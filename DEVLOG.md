@@ -4,6 +4,28 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-01 · Step 7.3a: Web page (Gradio) for uploads, status, notes and downloads
+
+**What I did**
+- Split Step 7.3 in three: 7.3a (today) is the page itself with upload, job status, transcript, notes and downloads; 7.3b adds flashcard and quiz views; 7.3c adds search across lectures
+- New module `src/notetaker/ui.py`:
+  - Plain functions with no Gradio in them: `submit_upload` (same checks as `POST /jobs`, in the same cheap-first order: file chosen, file type, steps / date / class days, queue not full, then copy into the job store and queue it), `job_choices` and `job_label` for the lecture picker, `status_markdown` (status, place in line, audio length, what was requested, errors) and `job_panel`, which turns one job into the text and file list the page shows
+  - `build_ui`: a Gradio Blocks page with an **Upload** tab (file, title, study-material checkboxes, optional language / lecture date / class days) and a **Lectures** tab (picker, status, then Notes, Transcript and Downloads sub-tabs). A `gr.Timer` re-reads the selected job every 3 seconds and only redraws the transcript and notes when the status changes, so the page does not jump while you read
+  - `mount_ui`: puts the page inside the FastAPI app at `/ui`, allowing Gradio to serve files from the jobs folder for the Downloads tab
+- `create_app(..., ui=True)` mounts the page and redirects `/` to `/ui/`; the API is unchanged without it
+- `notetaker serve` turns the page on when Gradio is installed, prints an install hint when it is not, and has a new `--no-ui` flag
+- New optional extra `ui = ["gradio>=5.0"]`; `make install` (which CI runs) and `requirements.txt` now include it
+- 20 new tests (`tests/test_ui.py`, plus 2 serve tests in `tests/test_api.py`): every upload rejection leaves nothing on disk, a full queue, picker order and labels, queued / done / failed panels, the "notes not requested" and "notes stage failed" messages, only result files offered for download, the real Gradio handlers (upload, pick, timer skip vs redraw), the mounted page next to a working API, and `serve` with and without Gradio. A small `ParkedQueue` test subclass never starts its workers, so queue positions are deterministic. `make check` passes (1144 tests, lint clean)
+- Also checked it by hand in a real browser (headless Chromium driven by Playwright, fake transcriber): empty upload refused, upload queued, status turned to Done on its own, picker label updated, notes shown, `notes.md` downloaded
+
+**How it works**
+Gradio builds a web page from Python objects (a file box, checkboxes, a button, Markdown panels) and calls a Python function when you click, passing the current values of the input components and writing the return values into the output components. A Gradio app is itself a small web app, so instead of running a second server it is "mounted" inside the FastAPI app under `/ui`: one process, one port, and the page and the HTTP API share the same `JobStore` and `JobQueue`. A job uploaded with `curl` appears on the page and vice versa, and this single-process shape is what the free Hugging Face Spaces deploy needs later. To keep it testable, all real logic lives in plain functions that take the store and queue and return text or raise a clear error; the Gradio part is only wiring, and Gradio is imported inside `build_ui` so the rest of the project never needs it installed. Live updates use polling (a timer asks every few seconds) rather than pushing from the server, the same "submit, then poll" pattern as the API, with a little state in the browser tab (`gr.State`, the last status drawn) so unchanged content is skipped instead of re-sent.
+
+**Next up**
+Step 7.3b: flashcards (flip through cards, Anki CSV download) and an interactive quiz with scoring on the web page.
+
+---
+
 ## 2026-11-30 · Step 7.2: Background job queue for transcription
 
 **What I did**

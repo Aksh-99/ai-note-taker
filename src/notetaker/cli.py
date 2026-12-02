@@ -1549,10 +1549,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     sv = subcommands.add_parser(
         "serve",
-        help="run the web API: upload recordings, poll job status, fetch results",
+        help="run the web API and page: upload recordings, follow jobs, read results",
         description=(
             "Start the HTTP API (Step 7.1a) with uvicorn. Interactive docs are "
-            "at http://HOST:PORT/docs. Needs: pip install -e '.[api]'"
+            "at http://HOST:PORT/docs and, if Gradio is installed, a web page "
+            "at http://HOST:PORT/ui. Needs: pip install -e '.[api]' "
+            "(plus '.[ui]' for the page)"
         ),
     )
     sv.add_argument(
@@ -1569,6 +1571,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SIZE_OR_FOLDER",
         default=None,
         help="Whisper size or export-ct2 folder for jobs (default: config)",
+    )
+    sv.add_argument(
+        "--no-ui",
+        action="store_true",
+        help="serve only the HTTP API, without the web page at /ui",
     )
     return parser
 
@@ -3427,11 +3434,24 @@ def run_serve(args: argparse.Namespace) -> int:
     from notetaker.jobs import notes_runner, transcribe_runner
 
     model_name = args.model or settings.whisper_model
+    # The web page (Step 7.3) is on by default when Gradio is installed. It
+    # is an optional extra, so a missing Gradio is a hint, not an error.
+    ui = False
+    if not args.no_ui:
+        try:
+            import gradio  # noqa: F401  (only checking that it is installed)
+
+            ui = True
+        except ImportError:
+            print("Note: no web page at /ui; it needs: pip install -e '.[ui]'")
     # notes_runner adds the optional notes stage (Step 7.1b) for uploads that
     # ask for it with `steps=...`; transcript-only uploads are unchanged.
-    app = create_app(runner=notes_runner(transcribe_runner(model_name=model_name)))
+    app = create_app(
+        runner=notes_runner(transcribe_runner(model_name=model_name)), ui=ui
+    )
+    page = ", web page at /ui" if ui else ""
     print(
-        f"Serving on http://{args.host}:{args.port} (docs at /docs), "
+        f"Serving on http://{args.host}:{args.port} (docs at /docs{page}), "
         f"transcribing with {describe_model(model_name)}; "
         f"{settings.api_workers} worker(s), up to {settings.api_max_queued} "
         f"queued; jobs in {settings.output_dir / 'jobs'}"
