@@ -11,8 +11,12 @@ What you get at http://127.0.0.1:8000/ui after `notetaker serve`:
                  every few seconds, so a job turns from "queued" to "done" on
                  screen without pressing anything.
 
-Later sub-steps add flashcards and quiz views (7.3b) and search across
-lectures (7.3c).
+    Study tab    (inside Lectures, Step 7.3b) flip through the flashcards
+                 and download them for Anki, or take the quiz one question
+                 at a time with a running score. The logic lives in
+                 notetaker.ui_study.
+
+A later sub-step adds search across lectures (7.3c).
 
 How it fits with the API:
     Gradio builds a web page out of Python components (a file box, a button,
@@ -40,6 +44,23 @@ from notetaker.agent import STEP_ORDER
 from notetaker.api import AUDIO_EXTENSIONS, parse_job_options
 from notetaker.job_queue import JobQueue, QueueFullError
 from notetaker.jobs import Job, JobNotFoundError, JobStore, UploadTooLargeError
+from notetaker.ui_study import (
+    CardSession,
+    QuizSession,
+    answer_question,
+    card_markdown,
+    feedback_markdown,
+    flip_card,
+    load_card_session,
+    load_quiz_session,
+    move_card,
+    move_question,
+    option_choices,
+    question_markdown,
+    restart_quiz,
+    score_markdown,
+    shuffle_cards,
+)
 
 if TYPE_CHECKING:
     # Only for type hints: lets editors know what `gr.Blocks` is without
@@ -52,6 +73,11 @@ UI_PATH = "/ui"
 
 # How often (seconds) an open page re-reads the selected job's status.
 POLL_SECONDS = 3.0
+
+# How many components the Study tab updates when a lecture is (re)loaded:
+# card state, card text, flip button, Anki button, then quiz state, question,
+# options, feedback and score. on_tick needs the count to skip them all.
+STUDY_OUTPUTS = 9
 
 # Short human labels for the pipeline stages shown as checkboxes.
 STEP_LABELS = {
@@ -285,8 +311,68 @@ def build_ui(
         picker = gr.update(choices=job_choices(store), value=job.id)
         return (message, picker, *panel_values(job.id))
 
+    # ---- Study tab (Step 7.3b) ------------------------------------------
+    # Each handler takes the session object kept in gr.State, calls one of
+    # the pure functions from notetaker.ui_study, and returns the new
+    # session plus whatever on screen depends on it.
+
+    def card_values(session: CardSession) -> tuple[Any, ...]:
+        flip_label = "Hide answer" if session.revealed else "Show answer"
+        return session, card_markdown(session), gr.update(value=flip_label)
+
+    def anki_update(session: CardSession) -> Any:
+        # A DownloadButton's value is the file it serves; hide the button
+        # when the job has no Anki CSV.
+        return gr.update(value=session.csv_path, visible=bool(session.csv_path))
+
+    def quiz_values(session: QuizSession) -> tuple[Any, ...]:
+        radio = gr.update(
+            choices=option_choices(session),
+            value=session.chosen,
+            # Lock the options once answered, so the first answer counts.
+            interactive=session.current is not None and session.chosen is None,
+        )
+        return (
+            session,
+            question_markdown(session),
+            radio,
+            feedback_markdown(session),
+            score_markdown(session),
+        )
+
+    def study_values(job_id: str | None) -> tuple[Any, ...]:
+        cards = load_card_session(store, job_id)
+        quiz = load_quiz_session(store, job_id)
+        return (*card_values(cards), anki_update(cards), *quiz_values(quiz))
+
+    def on_flip(session):
+        return card_values(flip_card(session))
+
+    def on_next_card(session):
+        return card_values(move_card(session, 1))
+
+    def on_prev_card(session):
+        return card_values(move_card(session, -1))
+
+    def on_shuffle(session):
+        return card_values(shuffle_cards(session))
+
+    def on_check(session, choice):
+        if session.current is not None and session.chosen is None and choice is None:
+            gr.Warning("pick an answer first")
+        return quiz_values(answer_question(session, choice))
+
+    def on_next_question(session):
+        return quiz_values(move_question(session, 1))
+
+    def on_prev_question(session):
+        return quiz_values(move_question(session, -1))
+
+    def on_restart(session):
+        return quiz_values(restart_quiz(session))
+
     def on_pick(job_id):
-        return panel_values(job_id)
+        return (*panel_values(job_id), *study_values(job_id))
 
     def on_refresh_list(job_id):
         ids = {value for _, value in job_choices(store)}
@@ -304,7 +390,9 @@ def build_ui(
         """
         p = job_panel(store, queue, job_id)
         if p.status == last_status:
-            return p.status, p.status_md, gr.skip(), gr.skip(), gr.skip(), gr.skip()
+            # Also leaves the Study tab alone, so a quiz in progress is kept.
+            skips = [gr.skip()] * (4 + STUDY_OUTPUTS)
+            return (p.status, p.status_md, *skips)
         # The status changed, so the picker labels (which show it) are stale.
         picker_update = gr.update(choices=job_choices(store), value=job_id)
         return (
@@ -314,6 +402,8 @@ def build_ui(
             p.notes_md,
             p.files or None,
             picker_update,
+            # e.g. the job just finished: its flashcards and quiz now exist.
+            *study_values(job_id),
         )
 
     with gr.Blocks(title="notetaker", analytics_enabled=False) as demo:
@@ -363,6 +453,33 @@ def build_ui(
                 notes_md = gr.Markdown()
             with gr.Tab("Transcript"):
                 transcript_md = gr.Markdown()
+            with gr.Tab("Study"):
+                with gr.Tab("Flashcards"):
+                    card_state = gr.State(CardSession())
+                    card_md = gr.Markdown("_Pick a lecture above to study it._")
+                    with gr.Row():
+                        prev_card = gr.Button("Previous")
+                        flip_button = gr.Button("Show answer", variant="primary")
+                        next_card = gr.Button("Next")
+                        shuffle_button = gr.Button("Shuffle")
+                    anki_button = gr.DownloadButton(
+                        "Download Anki CSV", visible=False, variant="secondary"
+                    )
+                    gr.Markdown(
+                        "_In Anki: File > Import, choose the CSV. Its header "
+                        "lines set the deck name, note type and tags._"
+                    )
+                with gr.Tab("Quiz"):
+                    quiz_state = gr.State(QuizSession())
+                    question_md = gr.Markdown("_Pick a lecture above to study it._")
+                    options = gr.Radio(choices=[], label="Your answer", type="value")
+                    with gr.Row():
+                        prev_question = gr.Button("Previous")
+                        check_button = gr.Button("Check", variant="primary")
+                        next_question = gr.Button("Next")
+                        restart_button = gr.Button("Start over")
+                    feedback_md = gr.Markdown()
+                    score_md = gr.Markdown()
             with gr.Tab("Downloads"):
                 # interactive=False: a download list, not an upload box.
                 files = gr.File(
@@ -370,18 +487,32 @@ def build_ui(
                 )
 
         panel_outputs = [last_status, status_md, transcript_md, notes_md, files]
+        card_outputs = [card_state, card_md, flip_button]
+        quiz_outputs = [quiz_state, question_md, options, feedback_md, score_md]
+        study_outputs = [*card_outputs, anki_button, *quiz_outputs]
+        assert len(study_outputs) == STUDY_OUTPUTS
         upload_button.click(
             on_upload,
             inputs=[audio, title, steps, lecture_date, class_days, language],
             outputs=[upload_message, picker, *panel_outputs],
         )
-        picker.change(on_pick, inputs=picker, outputs=panel_outputs)
+        picker.change(on_pick, inputs=picker, outputs=panel_outputs + study_outputs)
+        flip_button.click(on_flip, inputs=card_state, outputs=card_outputs)
+        next_card.click(on_next_card, inputs=card_state, outputs=card_outputs)
+        prev_card.click(on_prev_card, inputs=card_state, outputs=card_outputs)
+        shuffle_button.click(on_shuffle, inputs=card_state, outputs=card_outputs)
+        check_button.click(on_check, inputs=[quiz_state, options], outputs=quiz_outputs)
+        next_question.click(on_next_question, inputs=quiz_state, outputs=quiz_outputs)
+        prev_question.click(on_prev_question, inputs=quiz_state, outputs=quiz_outputs)
+        restart_button.click(on_restart, inputs=quiz_state, outputs=quiz_outputs)
         refresh_button.click(on_refresh_list, inputs=picker, outputs=picker)
         # The job list is read again whenever the page is (re)loaded.
         demo.load(on_refresh_list, inputs=picker, outputs=picker)
         timer = gr.Timer(POLL_SECONDS)
         timer.tick(
-            on_tick, inputs=[picker, last_status], outputs=[*panel_outputs, picker]
+            on_tick,
+            inputs=[picker, last_status],
+            outputs=[*panel_outputs, picker, *study_outputs],
         )
     return demo
 

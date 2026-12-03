@@ -410,7 +410,7 @@ notetaker serve -m tiny --port 9000
 notetaker serve --no-ui          # API only
 ```
 
-The web page (Gradio, mounted inside the API server) has two tabs. **Upload**: pick a recording, give it a title, tick the study materials you want (notes, key concepts, flashcards, quiz, tasks) and press Transcribe. **Lectures**: pick a job to see its status and place in line, updating by itself every few seconds, then read the notes and transcript and download every result file. The page and the API share one job store and one queue, so a job uploaded with `curl` shows up on the page and the other way round. Flashcard and quiz views and search across lectures are next (Steps 7.3b and 7.3c).
+The web page (Gradio, mounted inside the API server) has two tabs. **Upload**: pick a recording, give it a title, tick the study materials you want (notes, key concepts, flashcards, quiz, tasks) and press Transcribe. **Lectures**: pick a job to see its status and place in line, updating by itself every few seconds, then read the notes and transcript and download every result file. Its **Study** tab turns the generated materials into practice: flip through the flashcards one at a time (shuffle, download the Anki CSV), or take the multiple-choice quiz with a running score, an explanation after each answer and the lecture timestamp to rewatch for every question you missed. The page and the API share one job store and one queue, so a job uploaded with `curl` shows up on the page and the other way round. Search across lectures is next (Step 7.3c).
 
 The same jobs over HTTP:
 

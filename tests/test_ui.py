@@ -258,7 +258,7 @@ def _handler(demo, name):
 
 def test_build_ui_handlers(store, audio):
     gr = pytest.importorskip("gradio")
-    from notetaker.ui import build_ui
+    from notetaker.ui import STUDY_OUTPUTS, build_ui
 
     queue = make_queue(store)
     demo = build_ui(store, queue)
@@ -273,7 +273,8 @@ def test_build_ui_handlers(store, audio):
     assert queue.join(timeout=10)
     queue.stop()
 
-    status, status_md, transcript, notes, files = _handler(demo, "on_pick")(job_id)
+    picked = _handler(demo, "on_pick")(job_id)
+    status, status_md, transcript, notes, files = picked[:5]
     assert status == "done"
     assert notes == NOTES_MD
     assert len(files) == 3
@@ -281,12 +282,14 @@ def test_build_ui_handlers(store, audio):
     # Timer tick with an unchanged status only redraws the status line.
     tick = _handler(demo, "on_tick")(job_id, "done")
     assert tick[0] == "done"
-    assert tick[2:] == (gr.skip(),) * 4  # left as they are
+    # Left as they are: the 4 panel parts, the picker and the Study tab.
+    assert tick[2:] == (gr.skip(),) * (4 + STUDY_OUTPUTS)
     # A changed status redraws everything, including the picker labels.
     changed = _handler(demo, "on_tick")(job_id, "queued")
     assert changed[2] == transcript
     assert changed[5]["value"] == job_id
     assert changed[5]["choices"][0][0].startswith("Week 1 · done · ")
+    assert len(changed) == 6 + STUDY_OUTPUTS  # the Study tab is reloaded too
 
     # A rejected upload explains why and leaves the store alone.
     with pytest.warns(UserWarning, match="choose a recording"):

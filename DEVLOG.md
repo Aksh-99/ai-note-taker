@@ -4,6 +4,27 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-02 · Step 7.3b: Flashcards and quiz on the web page
+
+**What I did**
+- New module `src/notetaker/ui_study.py`, plain Python with no Gradio in it:
+  - `load_job_file`: finds a job's `flashcards.json` or `quiz.json` and loads it with the Step 3.5 / 3.6 loaders, or returns a clear message instead: no lecture picked, still processing, job failed, not requested, the stage failed (with the reason from `step_errors`), or the file does not match its schema
+  - Flashcards: a `CardSession` (cards, shuffled order, position, answer shown or hidden, path of the Anki CSV) and actions `flip_card`, `move_card` (wraps around both ends and hides the answer again), `shuffle_cards` (seedable) and `card_markdown`
+  - Quiz: a `QuizSession` (questions, current question, the answer given to each) and actions `answer_question` (the first answer is locked in, so retrying cannot raise the score), `move_question` (stops at the first and last question), `restart_quiz`, plus `option_choices`, `question_markdown`, `feedback_markdown` (right or wrong, the key, the explanation, the timestamp to rewatch), `quiz_score` and `score_markdown` (running score and a "review these moments" list of missed questions with timestamps)
+- `ui.py`: a new **Study** sub-tab under Lectures with **Flashcards** (Previous / Show answer / Next / Shuffle, a "Download Anki CSV" button that only appears when the job has one, and a one-line Anki import hint) and **Quiz** (answer buttons, Check, Previous / Next, Start over, feedback and score). Picking a lecture loads both; the 3-second timer reloads them only when the job's status changes (for example when it finishes), so a quiz in progress is never wiped by a refresh
+- README: the web page section now describes the Study tab
+- 15 new tests in `tests/test_ui_study.py` (every "nothing to study" reason, invalid and empty files, flip / move / wrap / shuffle as a permutation, scoring and locking, ends of the quiz, restart, the empty-session edge cases, and the real Gradio handlers including the locked answer buttons and the hidden Anki button), with a fake runner that writes real, schema-valid `flashcards.json`, `flashcards.csv` and `quiz.json`. Two tests in `tests/test_ui.py` updated for the longer handler outputs. `make check` passes (1159 tests, lint clean)
+- Checked by hand in headless Chromium (Playwright, fake runner): upload, open Study, card 1 of 3, Show answer, Anki button present, pick B in the quiz, Check, "Correct" and "1 / 1 correct"
+- Spotted a small leftover from 7.3a: if a job finishes before the page's first timer tick, its label in the lecture picker can still say "queued" until "Refresh list" is pressed. The status panel itself is right. Worth a one-line fix when 7.3c touches the timer
+
+**How it works**
+Each browser tab keeps its place in the deck and its quiz answers in `gr.State`, a small per-tab memory Gradio passes into every button handler. Every button calls a pure function: it receives the current session object and returns a new one, never editing the old one (the dataclasses are `frozen`, and changes go through `dataclasses.replace`). That is the "state in, state out" pattern used by many UI frameworks; it makes each action testable like a math function and means two tabs can never share and change the same object. Shuffling never moves the cards themselves: the session keeps a permutation of their indices and a position in it, so the card on screen is `cards[order[pos]]`, and "next" is `(pos + 1) mod n`, which is why the deck loops. The quiz stores one answer slot per question (empty until answered), so the score is just "how many filled slots equal the key", and missed questions point back to their lecture timestamps so studying leads straight to the right moment in the recording.
+
+**Next up**
+Step 7.3c: search across lectures on the web page (ask a question, get an answer with timestamped citations from the Phase 5 index).
+
+---
+
 ## 2026-12-01 · Step 7.3a: Web page (Gradio) for uploads, status, notes and downloads
 
 **What I did**
