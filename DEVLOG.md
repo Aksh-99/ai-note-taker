@@ -4,6 +4,27 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-03 · Step 7.3c: Search across lectures on the web page
+
+**What I did**
+- New module `src/notetaker/ui_search.py`, plain Python with no Gradio in it:
+  - `SearchIndex`: the page's own index folder, `outputs/index/`, next to `outputs/jobs/`. `load()` keeps the loaded FAISS store in memory and reloads it only when the index's manifest file changes. `update_from_jobs()` runs the Step 5.2 ingest over the jobs folder with each job's title as the lecture title, prunes deleted uploads, and returns a one-line summary (or a clear message if the embedding model is missing, with the model-free `hashing-512` fallback named)
+  - `search_lectures`: question in, Markdown answer out, using `notetaker.ask`. It never crashes the page: an empty question, no index yet, a broken index, no LLM configured, an unreachable LLM or an unusable reply each become a message, and the last three fall back to the quoted best passage with a note saying why
+  - `answer_markdown`: the answer, then each cited source as "**Lecture title** at `00:12:41` (similarity 0.62): excerpt"; `lecture_filter_choices` and `index_status_markdown` for the rest of the tab
+- `ui.py`: a new top-level **Search** tab with the index status, an "Add finished lectures to the index" button, a question box (Enter also asks), an "only these lectures" filter, a "passages to use" slider and a "write the answer with the LLM" checkbox. `build_ui` and `mount_ui` take `search=` and `client_factory=` so tests can use a model-free index and a fake LLM
+- README: the web page section now describes the Search tab
+- 19 new tests in `tests/test_ui_search.py`: empty index, job ids and titles in the index, re-indexing only new uploads and reloading the cached store, pruning a deleted job, an unreadable transcript, a missing embedding model, a broken index, LLM answers with timestamped citations, the lecture filter (including ids of deleted jobs), quote mode, all three fallbacks, and the real Gradio handlers. A fake runner writes real `transcript.json` files, and the hashing embedder means nothing is downloaded. `make check` passes (1178 tests, lint clean)
+- Checked by hand in headless Chromium (Playwright, fake runner, no LLM): upload, open Search, "no lectures indexed yet", press the index button, "1 lecture(s) indexed", ask "What controls the step size?", get the learning-rate passage with "ML 2 at 00:00:00"
+- The small picker-label leftover from 7.3a (a job that finishes before the first timer tick can still say "queued" in the picker) is still open; this step did not touch the timer
+
+**How it works**
+Search on the page is the same retrieval-augmented generation (RAG) pipeline as `notetaker ask`: the question is embedded into a vector, FAISS finds the transcript passages whose vectors point in the most similar direction (cosine similarity), those passages are numbered and handed to a free LLM with the instruction to answer only from them and cite by number, and our code then swaps each number for the lecture title and timestamp stored with that passage. The model never writes a timestamp itself, so a citation can never point at a moment that does not exist. The index is built from the jobs folder: each upload lives in `jobs/<job id>/transcript.json`, so the job id becomes the lecture id and the upload's title becomes the citation label. Ingest fingerprints each transcript with a SHA-256 hash, so pressing the button again only embeds new lectures. Because a web server answers several browsers at once on different threads, the index sits behind a lock (only one thread at a time may rebuild or load it), and the loaded index is cached and reloaded only when its manifest file's modification time changes. If no LLM is reachable, the tab degrades gracefully to quoting the best passage, so search still works on an offline laptop.
+
+**Next up**
+Step 7.4: Dockerfile + docker-compose for a local run.
+
+---
+
 ## 2026-12-02 · Step 7.3b: Flashcards and quiz on the web page
 
 **What I did**

@@ -16,7 +16,10 @@ What you get at http://127.0.0.1:8000/ui after `notetaker serve`:
                  at a time with a running score. The logic lives in
                  notetaker.ui_study.
 
-A later sub-step adds search across lectures (7.3c).
+    Search tab   (Step 7.3c) ask a question about every indexed lecture and
+                 get an answer with citations to lecture + timestamp. A
+                 button adds finished uploads to the search index. The logic
+                 lives in notetaker.ui_search.
 
 How it fits with the API:
     Gradio builds a web page out of Python components (a file box, a button,
@@ -36,14 +39,24 @@ Design for testing:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from notetaker.agent import STEP_ORDER
 from notetaker.api import AUDIO_EXTENSIONS, parse_job_options
+from notetaker.embeddings import EmbeddingError
 from notetaker.job_queue import JobQueue, QueueFullError
 from notetaker.jobs import Job, JobNotFoundError, JobStore, UploadTooLargeError
+from notetaker.llm import LLMClient
+from notetaker.ui_search import (
+    SearchIndex,
+    default_index_dir,
+    index_status_markdown,
+    lecture_filter_choices,
+    search_lectures,
+)
 from notetaker.ui_study import (
     CardSession,
     QuizSession,
@@ -61,6 +74,7 @@ from notetaker.ui_study import (
     score_markdown,
     shuffle_cards,
 )
+from notetaker.vectorstore import VectorStoreError
 
 if TYPE_CHECKING:
     # Only for type hints: lets editors know what `gr.Blocks` is without
@@ -78,6 +92,9 @@ POLL_SECONDS = 3.0
 # card state, card text, flip button, Anki button, then quiz state, question,
 # options, feedback and score. on_tick needs the count to skip them all.
 STUDY_OUTPUTS = 9
+
+# Shown on the Search tab until the page has loaded the index status.
+NO_SEARCH_STATUS = "_Loading the search index..._"
 
 # Short human labels for the pipeline stages shown as checkboxes.
 STEP_LABELS = {
@@ -267,10 +284,28 @@ def job_panel(store: JobStore, queue: JobQueue | None, job_id: str | None) -> Jo
 # ---------------------------------------------------------------------------
 
 
+def default_client_factory() -> LLMClient:
+    """The LLM from settings (.env), built fresh for each question."""
+    from notetaker.config import get_settings
+    from notetaker.llm import make_client
+
+    return make_client(get_settings())
+
+
 def build_ui(
-    store: JobStore, queue: JobQueue, *, max_bytes: int | None = None
+    store: JobStore,
+    queue: JobQueue,
+    *,
+    max_bytes: int | None = None,
+    search: SearchIndex | None = None,
+    client_factory: Callable[[], LLMClient] | None = default_client_factory,
 ) -> gr.Blocks:
     """Lay out the page and connect its buttons to the functions above.
+
+    `search` is the index the Search tab uses (default: `outputs/index`, next
+    to the jobs folder). `client_factory` builds the LLM client for each
+    question; tests pass one that returns a FakeLLMClient, and None means
+    "no LLM", so answers are quoted passages.
 
     Gradio's Blocks API reads like nested layout: everything created inside a
     `with gr.Tab(...)` block appears on that tab. An event such as
@@ -279,6 +314,8 @@ def build_ui(
     `outputs`, in order.
     """
     import gradio as gr
+
+    search = search or SearchIndex(default_index_dir(store))
 
     def panel_values(job_id: str | None) -> tuple[Any, ...]:
         p = job_panel(store, queue, job_id)
@@ -370,6 +407,36 @@ def build_ui(
 
     def on_restart(session):
         return quiz_values(restart_quiz(session))
+
+    # ---- Search tab (Step 7.3c) -----------------------------------------
+
+    def search_status_values(selected: list[str] | None) -> tuple[Any, ...]:
+        """Index summary line plus fresh choices for the lecture filter."""
+        try:
+            choices = lecture_filter_choices(search.load())
+        except (VectorStoreError, EmbeddingError):  # the status line says why
+            choices = []
+        ids = {value for _, value in choices}
+        keep = [lid for lid in selected or [] if lid in ids]
+        return index_status_markdown(search), gr.update(choices=choices, value=keep)
+
+    def on_index(selected):
+        message = search.update_from_jobs(store)
+        return (message, *search_status_values(selected))
+
+    def on_ask(question, selected, use_llm, k):
+        result = search_lectures(
+            search,
+            question,
+            client_factory,
+            k=k,
+            lecture_ids=selected,
+            use_llm=bool(use_llm),
+        )
+        return result.markdown
+
+    def on_search_load(selected):
+        return search_status_values(selected)
 
     def on_pick(job_id):
         return (*panel_values(job_id), *study_values(job_id))
@@ -486,6 +553,34 @@ def build_ui(
                     label="Result files", file_count="multiple", interactive=False
                 )
 
+        with gr.Tab("Search"):
+            search_status = gr.Markdown(NO_SEARCH_STATUS)
+            with gr.Row():
+                index_button = gr.Button("Add finished lectures to the index")
+            index_message = gr.Markdown()
+            question = gr.Textbox(
+                label="Question",
+                placeholder="e.g. What is an eigenvector?",
+                lines=2,
+            )
+            with gr.Row():
+                lecture_filter = gr.Dropdown(
+                    choices=[],
+                    value=[],
+                    multiselect=True,
+                    label="Only these lectures (empty = all)",
+                    scale=3,
+                )
+                top_k = gr.Slider(
+                    1, 10, value=5, step=1, label="Passages to use", scale=1
+                )
+            use_llm = gr.Checkbox(
+                value=client_factory is not None,
+                label="Write the answer with the LLM (off = quote the best passage)",
+            )
+            ask_button = gr.Button("Ask", variant="primary")
+            answer_md = gr.Markdown()
+
         panel_outputs = [last_status, status_md, transcript_md, notes_md, files]
         card_outputs = [card_state, card_md, flip_button]
         quiz_outputs = [quiz_state, question_md, options, feedback_md, score_md]
@@ -506,6 +601,17 @@ def build_ui(
         prev_question.click(on_prev_question, inputs=quiz_state, outputs=quiz_outputs)
         restart_button.click(on_restart, inputs=quiz_state, outputs=quiz_outputs)
         refresh_button.click(on_refresh_list, inputs=picker, outputs=picker)
+        search_outputs = [search_status, lecture_filter]
+        index_button.click(
+            on_index,
+            inputs=lecture_filter,
+            outputs=[index_message, *search_outputs],
+        )
+        ask_inputs = [question, lecture_filter, use_llm, top_k]
+        ask_button.click(on_ask, inputs=ask_inputs, outputs=answer_md)
+        # Pressing Enter in the question box asks too.
+        question.submit(on_ask, inputs=ask_inputs, outputs=answer_md)
+        demo.load(on_search_load, inputs=lecture_filter, outputs=search_outputs)
         # The job list is read again whenever the page is (re)loaded.
         demo.load(on_refresh_list, inputs=picker, outputs=picker)
         timer = gr.Timer(POLL_SECONDS)
@@ -518,7 +624,12 @@ def build_ui(
 
 
 def mount_ui(
-    app: FastAPI, store: JobStore, queue: JobQueue, *, max_bytes: int | None = None
+    app: FastAPI,
+    store: JobStore,
+    queue: JobQueue,
+    *,
+    max_bytes: int | None = None,
+    **options: Any,
 ) -> FastAPI:
     """Add the page to a FastAPI app at /ui, sharing its store and queue.
 
@@ -533,7 +644,9 @@ def mount_ui(
     """
     import gradio as gr
 
-    demo = build_ui(store, queue, max_bytes=max_bytes)
+    # `**options` passes any extra keyword arguments (search, client_factory)
+    # straight on to build_ui.
+    demo = build_ui(store, queue, max_bytes=max_bytes, **options)
     return gr.mount_gradio_app(
         app, demo, path=UI_PATH, allowed_paths=[str(store.root.resolve())]
     )
