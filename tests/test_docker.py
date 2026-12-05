@@ -219,3 +219,15 @@ def test_ollama_is_opt_in_and_reached_by_service_name(compose):
     assert services["ollama"]["profiles"] == ["ollama"]
     url = services["app"]["environment"]["NOTETAKER_OLLAMA_BASE_URL"]
     assert "http://ollama:11434" in url
+
+
+def test_dependency_stub_and_its_build_folder_are_removed():
+    # setuptools leaves a build/ folder; if the stub's copy stayed there, the
+    # real `pip install --no-deps .` would reuse the empty stub __init__.py
+    # and the server would fail to import (this broke the first CI build).
+    stub = next(
+        args
+        for kw, args in dockerfile_instructions()
+        if kw == "RUN" and "touch src/notetaker/__init__.py" in args
+    )
+    assert "rm -rf src build" in stub

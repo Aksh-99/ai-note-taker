@@ -55,9 +55,12 @@ COPY pyproject.toml README.md ./
 # A stub package so `pip install .[api,ui]` can resolve dependencies now; the
 # real code replaces it in the next step. This is a common trick to cache the
 # dependency layer separately from the code layer.
+# The stub and setuptools' build/ folder are deleted afterwards: build/ would
+# otherwise still hold the empty stub and get reused by the real install.
 RUN mkdir -p src/notetaker && touch src/notetaker/__init__.py \
     && pip install ".[api,ui]" \
-    && pip uninstall -y notetaker
+    && pip uninstall -y notetaker \
+    && rm -rf src build
 
 # Now the real source, installed without re-resolving dependencies (--no-deps).
 # A regular (non-editable) install: the container never needs the source tree.

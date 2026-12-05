@@ -94,7 +94,10 @@ def read_outputs(folder: Path, *, provider: str | None = None) -> dict[str, str]
     files = {}
     for path in sorted(folder.iterdir()):
         # newline="" keeps \r\n line endings (tasks.ics needs them) intact.
-        text = path.read_text(encoding="utf-8", newline="")
+        # open() rather than Path.read_text(), whose newline argument only
+        # exists on Python 3.13+ (CI also tests 3.10).
+        with path.open(encoding="utf-8", newline="") as handle:
+            text = handle.read()
         if path.name == "pipeline.json":
             text = stable_summary(text)
         text = DTSTAMP.sub("DTSTAMP:20000101T000000Z\r", text)
