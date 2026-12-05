@@ -447,5 +447,18 @@ Each job is a folder under `outputs/jobs/<id>/` holding `job.json`, the upload a
 
 Jobs run on a background queue: `NOTETAKER_API_WORKERS` worker threads (1 by default, since each loads Whisper) take uploads oldest first, and at most `NOTETAKER_API_MAX_QUEUED` (20) may wait. When the server restarts, jobs that were waiting are queued again and jobs it was in the middle of are retried once; a job that was interrupted twice is marked `failed` instead of crashing the server on every start.
 
+#### Run it with Docker
+
+No Python or ffmpeg install needed, only [Docker](https://docs.docker.com/get-docker/):
+
+```bash
+docker compose up --build                 # then open http://localhost:8000
+docker compose --profile ollama up --build # also start a local Ollama LLM
+docker compose exec ollama ollama pull llama3.1:8b   # once, for notes and answers
+docker compose down                       # stop (add -v to also delete saved data)
+```
+
+The image (`Dockerfile`) is a two-stage build on `python:3.12-slim` with ffmpeg, the `api` and `ui` extras and a non-root user; it runs `notetaker serve --host 0.0.0.0`. It contains no model weights and no secrets: Whisper downloads on the first upload into the `notetaker-data` volume, which also holds jobs, notes and the search index, so they survive restarts and rebuilds. Compose transcribes with Whisper `base` on the CPU in int8 by default (set `NOTETAKER_WHISPER_MODEL` in your `.env` to change it) and reads free-tier keys from your own `.env` if you have one. Ollama is optional (`--profile ollama`) because its model is a multi-GB download; without it, uploads still get transcripts and search quotes the best passage. CI builds the image and checks `/health` and `/ui/` on every push.
+
 ## Status
 Early development. See [ROADMAP.md](ROADMAP.md) for the plan and [DEVLOG.md](DEVLOG.md) for progress.

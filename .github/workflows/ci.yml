@@ -94,3 +94,31 @@ jobs:
           pip install -e ".[dev,finetune]"
       - name: Test fine-tuning
         run: pytest tests/test_finetune.py tests/test_finetune_training.py tests/test_finetune_eval.py tests/test_quantize.py tests/test_quantize_export.py
+
+  # Step 7.4: prove the Docker image builds and the server inside it answers.
+  # The build installs only the api + ui extras (no PyTorch) and the smoke
+  # test only calls /health and the web page, so no model is downloaded and
+  # no LLM is called.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t notetaker:ci .
+      - name: Start the container and wait for /health
+        run: |
+          docker run -d --name notetaker -p 8000:8000 notetaker:ci
+          # Poll for up to 60 seconds: the server needs a moment to start.
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://localhost:8000/health; then
+              echo; echo "healthy after $((i * 2)) s"; break
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://localhost:8000/health
+          # The Gradio page is mounted at /ui (the trailing slash matters).
+          curl --fail --silent --output /dev/null http://localhost:8000/ui/
+      - name: Show container logs (always, to help debug a failure)
+        if: always()
+        run: docker logs notetaker || true

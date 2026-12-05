@@ -65,7 +65,7 @@ Rule for every step: free/open models only, no paid API keys. Code must run and 
 - [x] 7.3a Web UI (Gradio) mounted in the API at `/ui`: upload with study-material choices, lecture picker, live status and place in line, transcript and notes views, result downloads
 - [x] 7.3b Web UI: flashcards (flip through cards, Anki CSV download) and an interactive quiz with scoring
 - [x] 7.3c Web UI: search across lectures (ask a question, answer with timestamped citations, from the Phase 5 index)
-- [ ] 7.4 Dockerfile + docker-compose for local run
+- [x] 7.4 Dockerfile + docker-compose for local run: two-stage image (ffmpeg, api + ui extras, non-root, healthcheck), compose with a data volume and optional Ollama profile, CI builds the image and smoke-tests `/health` and `/ui/`
 
 ## Phase 8: Ship it
 - [ ] 8.1 Deploy to Hugging Face Spaces (free tier)

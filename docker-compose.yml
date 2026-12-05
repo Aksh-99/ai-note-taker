@@ -1,0 +1,57 @@
+# docker-compose.yml: run the whole app locally with one command.
+#
+#   docker compose up --build           # web page at http://localhost:8000
+#   docker compose --profile ollama up --build   # also start a local LLM
+#
+# Compose reads this file and starts each "service" (one container each) on
+# a private network where services reach each other by name, e.g. the app
+# calls the LLM at http://ollama:11434.
+#
+# Everything here is free: Whisper and the LLM run on your own CPU, and no
+# paid API key is needed. Free-tier Groq or Hugging Face keys are optional
+# and are read from your own .env file (never committed, never in the image).
+
+services:
+  app:
+    # Build the image from the Dockerfile in this folder.
+    build: .
+    image: notetaker:local
+    # "host:container". Change the left number if 8000 is taken on your
+    # computer, e.g. "8080:8000", then open http://localhost:8080.
+    ports:
+      - "8000:8000"
+    # A named volume (managed by Docker, kept between runs) at /data holds
+    # the Hugging Face model cache, uploads, transcripts, notes and the search
+    # index. `docker compose down` keeps it; `down -v` deletes it.
+    volumes:
+      - notetaker-data:/data
+    # Settings from your .env (copy .env.example). `required: false` means
+    # the app still starts if you have no .env at all.
+    env_file:
+      - path: .env
+        required: false
+    # These win over .env, because inside Docker the paths and the Ollama
+    # address differ from a laptop install. ${VAR:-default} means "use VAR
+    # from your shell or .env if set, otherwise the default".
+    environment:
+      NOTETAKER_DATA_DIR: /data/data
+      NOTETAKER_OUTPUT_DIR: /data/outputs
+      NOTETAKER_OLLAMA_BASE_URL: ${NOTETAKER_OLLAMA_BASE_URL:-http://ollama:11434}
+      NOTETAKER_WHISPER_MODEL: ${NOTETAKER_WHISPER_MODEL:-base}
+    # Restart after a crash or a reboot, but not after `docker compose stop`.
+    restart: unless-stopped
+
+  # Optional local LLM server for notes, flashcards, quizzes and search
+  # answers. It only starts with `--profile ollama`, because the model is a
+  # multi-GB download. After it is up, pull the default model once:
+  #   docker compose exec ollama ollama pull llama3.1:8b
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  notetaker-data:
+  ollama-models:

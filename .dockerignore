@@ -1,0 +1,59 @@
+# .dockerignore: files Docker must NOT send into the build.
+# `docker build` first copies the whole folder (the "build context") to the
+# Docker engine. Excluding things here keeps builds fast, keeps the image
+# small, and makes sure secrets and big media can never end up in a layer.
+
+# Secrets: real API keys live in .env and are passed in at run time instead.
+.env
+.env.*
+!.env.example
+
+# Version control and editor / OS clutter
+.git
+.github
+.idea
+.vscode
+.DS_Store
+
+# Python caches and build leftovers
+__pycache__
+*.py[cod]
+*.egg-info
+build
+dist
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+.venv
+venv
+env
+
+# Large media, model weights and generated outputs (same rules as .gitignore)
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.ogg
+*.mp4
+*.webm
+*.bin
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.gguf
+models
+data
+outputs
+index
+*.faiss
+
+# Not needed to run the server
+tests
+notebooks
+eval
+reports
+scripts
+DEVLOG.md
+ROADMAP.md

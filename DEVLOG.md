@@ -4,6 +4,25 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-04 · Step 7.4: Dockerfile + docker-compose for local run
+
+**What I did**
+- `Dockerfile`: a two-stage build on `python:3.12-slim`. The builder stage installs the `api` and `ui` extras into a virtual environment (dependencies first from a stub package, so the slow layer is cached until `pyproject.toml` changes), then the real code with `--no-deps`. The runtime stage adds ffmpeg and curl, copies the venv, runs as a non-root `app` user, keeps the Hugging Face cache and all outputs under `/data`, defaults Whisper to CPU int8, has a `HEALTHCHECK` on `/health`, and starts `notetaker serve --host 0.0.0.0 --port 8000`. No model weights, no PyTorch, no secrets in the image
+- `docker-compose.yml`: the `app` service on port 8000 with a named `notetaker-data` volume at `/data`, an optional `.env` for settings and free-tier keys, Whisper `base` by default for a laptop CPU, and an opt-in `ollama` service (`--profile ollama`) that the app reaches at `http://ollama:11434`
+- `.dockerignore`: keeps `.env`, `.git`, audio/video, model weights, outputs, tests and notebooks out of the build context
+- CI: a new `docker` job builds the image, starts it, waits for `/health` and fetches `/ui/` (no model download, no LLM call), and prints the container logs either way
+- 23 new tests in `tests/test_docker.py` that check the three files agree with each other and with the code: the container's default command parses with the real CLI parser and listens on `0.0.0.0` at the exposed port, the healthcheck URL exists in the app, compose publishes that same port, outputs and the model cache live on the volume, every `COPY` source exists and is not ignored, `.env` and media are ignored, Ollama is opt-in, and no key or token is set in the image or compose. `make check` passes (1201 tests, lint clean)
+- This sandbox cannot pull images from Docker Hub, so I checked the build another way: `docker compose config` validates the compose file, and I ran the builder stage's exact pip steps in a fresh Python 3.12 venv and started the resulting `notetaker serve --host 0.0.0.0` with the image's environment variables; `/health` returned ok and `/ui/` returned 200. The new CI job is the first real image build
+- README: a "Run it with Docker" section
+
+**How it works**
+A Docker image is a frozen filesystem plus a default command; a container is a running copy of it. Each Dockerfile instruction adds a cached layer, so the file is ordered from "rarely changes" (system packages, pip dependencies) to "changes every commit" (our source), and a code edit only rebuilds the last small layer. The multi-stage build installs packages in one throwaway image and copies just the finished virtual environment into a clean one, so build leftovers never ship. Inside a container, `127.0.0.1` means "the container itself", which is why the server listens on `0.0.0.0` and compose maps the container's port 8000 to the host's port 8000. Containers are disposable, so anything worth keeping (downloaded Whisper weights, uploads, notes, the search index) is written to a named volume that outlives them. Compose starts the services on a private network where they find each other by service name, so the app talks to the Ollama container at `http://ollama:11434` with no IP addresses involved. Secrets are injected at run time from `.env`, never baked into a layer, because anyone with the image could read them.
+
+**Next up**
+Step 8.1: deploy to Hugging Face Spaces (free tier).
+
+---
+
 ## 2026-12-03 · Step 7.3c: Search across lectures on the web page
 
 **What I did**
