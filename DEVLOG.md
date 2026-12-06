@@ -4,6 +4,24 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-05 · Step 8.1a: Hugging Face Space deploy tooling
+
+**What I did**
+- Split Step 8.1 in two: 8.1a (this, the code) and 8.1b (going live, which needs a Hugging Face account and token only Akshara can create)
+- `scripts/deploy_space.py`: builds a folder with exactly what the Docker image needs (`Dockerfile`, `.dockerignore`, `pyproject.toml`, `src/`, no caches) plus a Space README rendered from the new `deploy/space/README.md`, whose front matter sets `sdk: docker` and `app_port: 8000` (the port the image already serves on). With `--upload` it creates the Space if needed, sets free-tier Space variables (Whisper `base`, 200 MB uploads, at most 5 waiting jobs, 1 worker), forwards an optional free Groq or Hugging Face key as an encrypted Space secret and switches the LLM provider to match, then uploads with `huggingface_hub`, deleting stale copies of only the paths it owns. Without `--upload` it is a dry run. It needs only the standard library to build the folder and never prints a secret value
+- `.github/workflows/deploy-space.yml`: runs after the CI workflow succeeds on `main` (or by hand), checks out the exact commit CI tested and runs the script. It is skipped until the repo variable `HF_SPACE_ID` exists, so it cannot fail before setup
+- 19 new tests in `tests/test_deploy_space.py`: the folder has every file the Dockerfile `COPY`s and nothing else (no tests, `.env`, caches), the README front matter is valid and its `app_port` equals the Dockerfile's `EXPOSE`, `short_description` fits Hugging Face's 60-character limit, every Space variable is a real app setting with a valid value, the provider follows the available key, the upload calls a fake Hub client in the right order, secrets are never printed, the workflow only deploys after green CI, and no token-shaped strings are committed. `make check` passes (1221 tests, lint clean)
+- Checked by hand: built the Space folder, installed it into a fresh venv exactly as the Dockerfile does, and started `notetaker serve --host 0.0.0.0` with the Space variables; `/health` returned ok and `/` redirected to the web page with a 200
+- README: a "Deploy your own free demo" section
+
+**How it works**
+A Hugging Face Space is a git repo that Hugging Face builds and hosts for free. For a Docker Space it runs our existing Dockerfile and sends visitors to the port named in the README's YAML header, so deploying is just copying the right files there. We build a separate staging folder instead of pushing the whole repo because the Space README needs that YAML header (which would look messy on GitHub) and because tests, notebooks and eval data have no business in a production image. Configuration is split by sensitivity: harmless settings (model size, upload cap) are public Space variables, while an API key is an encrypted Space secret; both reach the app as ordinary environment variables, which `config.py` already reads. The GitHub Actions workflow is chained to CI with a `workflow_run` trigger, so only code that passed lint, tests and the Docker build is ever deployed, and it deploys the exact commit that was tested. The upload function takes the Hub client as an argument (dependency injection), which lets tests swap in a fake that records calls, so the whole deploy path is tested without a network or a token.
+
+**Next up**
+Step 8.1b: Akshara creates a free Hugging Face write token and adds `HF_SPACE_ID` + `HF_TOKEN` to the repo settings, then the workflow deploys. Until then the nightly build moves on to Step 8.2: monitoring (request logs, latency, error rate).
+
+---
+
 ## 2026-12-04 · Step 7.4: Dockerfile + docker-compose for local run
 
 **What I did**

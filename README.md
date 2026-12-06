@@ -460,5 +460,18 @@ docker compose down                       # stop (add -v to also delete saved da
 
 The image (`Dockerfile`) is a two-stage build on `python:3.12-slim` with ffmpeg, the `api` and `ui` extras and a non-root user; it runs `notetaker serve --host 0.0.0.0`. It contains no model weights and no secrets: Whisper downloads on the first upload into the `notetaker-data` volume, which also holds jobs, notes and the search index, so they survive restarts and rebuilds. Compose transcribes with Whisper `base` on the CPU in int8 by default (set `NOTETAKER_WHISPER_MODEL` in your `.env` to change it) and reads free-tier keys from your own `.env` if you have one. Ollama is optional (`--profile ollama`) because its model is a multi-GB download; without it, uploads still get transcripts and search quotes the best passage. CI builds the image and checks `/health` and `/ui/` on every push.
 
+#### Deploy your own free demo (Hugging Face Spaces)
+
+The same image runs as a free [Hugging Face Docker Space](https://huggingface.co/docs/hub/spaces-sdks-docker) (CPU basic: 2 vCPUs, 16 GB RAM). `scripts/deploy_space.py` copies `Dockerfile`, `pyproject.toml` and `src/` into a folder with a Space README (`deploy/space/README.md`, which sets `sdk: docker` and `app_port: 8000`) and uploads it; Hugging Face builds and serves it.
+
+```bash
+python scripts/deploy_space.py                         # dry run: build the folder, list it
+HF_TOKEN=hf_... python scripts/deploy_space.py --upload --space-id YOUR_HF_NAME/ai-note-taker
+```
+
+It also sets free-tier settings as Space variables (Whisper `base`, 200 MB uploads, at most 5 waiting jobs) and, if `NOTETAKER_GROQ_API_KEY` (or `NOTETAKER_HF_TOKEN`) is set, stores it as an encrypted Space secret and switches the LLM provider to match, so the demo can write notes. Without a key the demo still transcribes and search quotes the best passage. A free Space's disk is temporary and it sleeps when idle.
+
+To deploy automatically, add the repository variable `HF_SPACE_ID` and the secret `HF_TOKEN` (a Hugging Face token with write access; optionally `GROQ_API_KEY`) under Settings > Secrets and variables > Actions. The `Deploy to Hugging Face Space` workflow then runs after every green CI run on `main` and deploys the commit CI tested; until `HF_SPACE_ID` is set it is skipped.
+
 ## Status
 Early development. See [ROADMAP.md](ROADMAP.md) for the plan and [DEVLOG.md](DEVLOG.md) for progress.

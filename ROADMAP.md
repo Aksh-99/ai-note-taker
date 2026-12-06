@@ -68,7 +68,8 @@ Rule for every step: free/open models only, no paid API keys. Code must run and 
 - [x] 7.4 Dockerfile + docker-compose for local run: two-stage image (ffmpeg, api + ui extras, non-root, healthcheck), compose with a data volume and optional Ollama profile, CI builds the image and smoke-tests `/health` and `/ui/`
 
 ## Phase 8: Ship it
-- [ ] 8.1 Deploy to Hugging Face Spaces (free tier)
+- [x] 8.1a Space deploy tooling: `scripts/deploy_space.py` (builds a Docker Space folder with a Space README, free-tier settings, optional free LLM key as a Space secret, uploads with `huggingface_hub`), `deploy-space.yml` workflow after green CI on main (skipped until configured), tests with a fake Hub client
+- [ ] 8.1b Go live (needs Akshara, about 5 minutes): create a free Hugging Face account and a write token, add repo variable `HF_SPACE_ID` and secrets `HF_TOKEN` (+ optional `GROQ_API_KEY`), run the deploy workflow, then check the live Space and put its link in the README
 - [ ] 8.2 Monitoring: request logs, latency, error rate
 - [ ] 8.2b Real results (needs Akshara to start a free Colab/Kaggle GPU session): run `notebooks/finetune_whisper_small.ipynb` with `SMOKE_TEST = False`, commit `reports/finetune.md` + `reports/finetune.json` + `reports/quantization.md` and put the headline numbers in the README (6.3b and 6.4 real runs)
 - [ ] 8.3 README polish: architecture diagram, demo GIF, results tables, how to run

@@ -1,0 +1,73 @@
+# Deploy the web app to a free Hugging Face Space (Step 8.1).
+#
+# When does this run?
+#   - After the CI workflow finishes successfully on main ("workflow_run"),
+#     so broken code is never deployed: if lint, tests or the Docker build
+#     fail, there is no deploy.
+#   - By hand, from the "Run workflow" button in the Actions tab.
+#
+# It does nothing until the Space is set up. In the GitHub repo settings
+# (Settings > Secrets and variables > Actions) add:
+#   - variable HF_SPACE_ID   = your-hf-username/ai-note-taker
+#   - secret   HF_TOKEN      = a Hugging Face token with "write" access
+#   - secret   GROQ_API_KEY  = optional free-tier Groq key, for notes and
+#                              written search answers on the demo
+# Without HF_SPACE_ID the job is skipped (shown as grey, not red), so forks
+# and the repo before setup never fail.
+#
+# What it does: scripts/deploy_space.py copies Dockerfile, pyproject.toml and
+# src/ into a folder with a Space README and uploads it. Hugging Face then
+# builds the Docker image and serves it. No model is downloaded here and no
+# LLM is called; Whisper downloads inside the Space on the first upload.
+
+name: Deploy to Hugging Face Space
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+# Only one deploy at a time, and never cancel one halfway through an upload.
+concurrency:
+  group: deploy-space
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # vars.* can be used in `if:`; secrets cannot, which is why the switch
+    # is the HF_SPACE_ID variable. A workflow_run fires for failed CI runs
+    # too, so check the CI result as well.
+    if: >-
+      vars.HF_SPACE_ID != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Deploy exactly the commit CI tested (head_sha), not whatever main
+      # points to by the time this job starts.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The script only needs the standard library plus huggingface_hub for
+      # the upload, so we skip installing the whole project.
+      - name: Install huggingface_hub
+        run: python -m pip install "huggingface_hub>=0.23"
+
+      - name: Upload to the Space
+        env:
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          # Empty when the secret is not set; the script then skips it.
+          NOTETAKER_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: python scripts/deploy_space.py --upload
