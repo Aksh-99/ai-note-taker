@@ -4,6 +4,7 @@ Endpoints (open http://localhost:8000/docs for interactive docs, which
 FastAPI generates automatically from the code below):
 
     GET  /health                       is the server up? (plus queue counts)
+    GET  /metrics                      latency, error rates, job counts
     POST /jobs                         upload a recording, start a job (202)
     GET  /jobs                         list jobs, newest first
     GET  /jobs/{id}                    one job's status and place in line
@@ -77,6 +78,7 @@ from notetaker.jobs import (
     notes_runner,
     transcribe_runner,
 )
+from notetaker.monitoring import MonitoringMiddleware, RequestMetrics, job_summary
 
 # File types we accept. ffmpeg can decode far more, but an allow-list gives a
 # clear error for obvious mistakes (uploading a PDF) before any work starts.
@@ -200,6 +202,14 @@ def create_app(
     )
     app.state.queue = queue
 
+    # Step 8.2: time, count and log every request. `ui_path` groups all of the
+    # web page's internal requests under one name ("/ui") in the metrics.
+    metrics = RequestMetrics()
+    app.state.metrics = metrics
+    app.add_middleware(
+        MonitoringMiddleware, metrics=metrics, ui_path="/ui" if ui else None
+    )
+
     def view(job: Job) -> JobView:
         return JobView(**job.model_dump(), queue_position=queue.position(job.id))
 
@@ -221,6 +231,19 @@ def create_app(
     def health() -> dict[str, Any]:
         """Cheap liveness check for monitoring and hosting platforms."""
         return {"status": "ok", "version": __version__, "queue": queue.stats()}
+
+    @app.get("/metrics")
+    def get_metrics() -> dict[str, Any]:
+        """Request latency and error rates, job outcomes and queue counts.
+
+        Aggregate numbers only, no file names or job ids, so it is safe to
+        leave open on a public demo.
+        """
+        return {
+            **metrics.snapshot(),
+            "jobs": job_summary(store.list()),
+            "queue": queue.stats(),
+        }
 
     @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED, response_model=JobView)
     def create_job(

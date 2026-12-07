@@ -436,6 +436,7 @@ curl -O http://127.0.0.1:8000/jobs/<id>/files/tasks.ics        # calendar
 | Method | Path | What it does |
 |---|---|---|
 | GET | `/health` | liveness check, plus queue counts (workers, waiting, running) |
+| GET | `/metrics` | p50/p95 latency and error rate per endpoint, job outcomes, queue counts |
 | POST | `/jobs` | upload audio/video (form fields: `file`, optional `title`, `language`, `steps` (`all` or e.g. `notes,quiz`), `lecture_date`, `class_days`); 202 + job, or 503 + `Retry-After` if the queue is full |
 | GET | `/jobs` | all jobs, newest first |
 | GET | `/jobs/{id}` | status (`queued`, `running`, `done` or `failed`) and `queue_position` (0 = next) while waiting |
@@ -446,6 +447,18 @@ curl -O http://127.0.0.1:8000/jobs/<id>/files/tasks.ics        # calendar
 Each job is a folder under `outputs/jobs/<id>/` holding `job.json`, the upload and the results, so jobs survive a restart. Uploads over `NOTETAKER_API_MAX_UPLOAD_MB` (500 by default) get a 413, unknown file types a 415. If a notes stage fails (or no LLM is configured), the job is still `done` with its transcript, and the reason is listed in `step_errors`.
 
 Jobs run on a background queue: `NOTETAKER_API_WORKERS` worker threads (1 by default, since each loads Whisper) take uploads oldest first, and at most `NOTETAKER_API_MAX_QUEUED` (20) may wait. When the server restarts, jobs that were waiting are queued again and jobs it was in the middle of are retried once; a job that was interrupted twice is marked `failed` instead of crashing the server on every start.
+
+#### Monitoring
+
+`GET /metrics` returns request counts, p50/p95/max latency (time to first byte) and error rate for every endpoint, plus how many jobs succeeded or failed:
+
+```bash
+curl -s http://127.0.0.1:8000/metrics | python -m json.tool
+```
+
+Only 5xx replies count towards the error rate; 4xx replies are the client's mistake and are listed separately. `recent_error_rate` covers the last 1000 requests, so a new outage is not hidden by weeks of healthy traffic. Request counts reset when the server restarts; job counts come from disk. `/health` and `/metrics` themselves are not counted unless they fail.
+
+`notetaker serve` also logs one JSON line per request and per finished job. Each reply carries an `X-Request-ID` header that matches its log line. Request logs hold route templates such as `/jobs/{job_id}`, never query strings, file names or job ids.
 
 #### Run it with Docker
 

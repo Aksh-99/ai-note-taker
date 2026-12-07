@@ -3456,7 +3456,12 @@ def run_serve(args: argparse.Namespace) -> int:
         f"{settings.api_workers} worker(s), up to {settings.api_max_queued} "
         f"queued; jobs in {settings.output_dir / 'jobs'}"
     )
-    uvicorn.run(app, host=args.host, port=args.port)
+    # One JSON log line per request (Step 8.2). access_log=False turns off
+    # uvicorn's own plain-text version, so each request is logged only once.
+    from notetaker.monitoring import configure_logging
+
+    configure_logging()
+    uvicorn.run(app, host=args.host, port=args.port, access_log=False)
     return 0
 
 

@@ -30,9 +30,11 @@ No FastAPI imports here, so the store is testable with plain pytest.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
@@ -41,6 +43,8 @@ from pathlib import Path
 from typing import Any, BinaryIO, Literal
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 # The life of a job: queued -> running -> done (or failed).
 JobStatus = Literal["queued", "running", "done", "failed"]
@@ -267,12 +271,42 @@ def run_job(store: JobStore, job_id: str, runner: JobRunner) -> Job:
     """
     attempts = store.get(job_id).attempts + 1
     job = store.update(job_id, status="running", error=None, attempts=attempts)
+    start = time.perf_counter()
     try:
         result = runner(job, store.input_path(job), store.job_dir(job_id))
     except Exception as error:  # noqa: BLE001 (see docstring)
         message = str(error) or type(error).__name__
-        return store.update(job_id, status="failed", error=message)
-    return store.update(job_id, status="done", **result)
+        job = store.update(job_id, status="failed", error=message)
+        # exc_info=True adds the traceback, which the job record leaves out.
+        _log_outcome(job, start, logging.ERROR, exc_info=True)
+        return job
+    job = store.update(job_id, status="done", **result)
+    _log_outcome(job, start, logging.INFO)
+    return job
+
+
+def _log_outcome(job: Job, start: float, level: int, *, exc_info: bool = False) -> None:
+    """Log how one job ended (Step 8.2). `fields` become JSON keys."""
+    seconds = round(time.perf_counter() - start, 1)
+    logger.log(
+        level,
+        "job %s %s after %.1fs",
+        job.id,
+        job.status,
+        seconds,
+        exc_info=exc_info,
+        extra={
+            "fields": {
+                "job_id": job.id,
+                "status": job.status,
+                "seconds": seconds,
+                "audio_seconds": job.duration,
+                "attempt": job.attempts,
+                # Stages that failed softly: the job is "done" without them.
+                "failed_steps": [e["step"] for e in job.step_errors],
+            }
+        },
+    )
 
 
 def transcribe_runner(

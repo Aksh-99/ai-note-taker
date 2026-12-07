@@ -4,6 +4,29 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-06 · Step 8.2: Monitoring (request logs, latency, error rate)
+
+**What I did**
+- Skipped 8.1b for now: going live needs a Hugging Face token only Akshara can create
+- New module `src/notetaker/monitoring.py`:
+  - `MonitoringMiddleware` wraps the whole app and times, counts and logs every request, including ones that crash
+  - `RequestMetrics` keeps thread-safe counts in memory: p50/p95/max latency and error rate per endpoint, plus a recent error rate over the last 1000 requests
+  - `JsonLogFormatter` and `configure_logging`: logs as one JSON object per line
+- New endpoint `GET /metrics`: the numbers above, plus jobs by status with a failure rate, plus the queue counts
+- `run_job` now logs how each job ended (seconds taken, attempt, which notes stages failed), with the traceback on failure. Before this, only the error message survived
+- `notetaker serve` turns on the JSON logs and turns off uvicorn's own access log, so each request appears once. Every reply has an `X-Request-ID` header that matches its log line
+- 24 new tests in `tests/test_monitoring.py`. `make check` passes (1245 tests, lint clean)
+- Checked by hand: started the real server, made a few requests, and read the log lines and `/metrics`
+- README: a "Monitoring" section
+
+**How it works**
+Middleware is a function wrapped around the whole web app, so it sees every request go in and every reply come out, and no endpoint has to time itself. Latency is reported as percentiles rather than a mean because latencies are skewed: 99 requests at 10 ms and one at 10 s average 110 ms, which describes nobody, while p50 gives the typical wait and p95 the slow tail. The error rate counts only 5xx replies, since those are the server's fault; a 404 is the client's mistake. Request metrics alone would miss a broken Whisper, because an upload gets its quick 202 reply and the failure happens later on a worker thread, so job outcomes are tracked too. Latency is measured to the first byte of the reply, because the Gradio page keeps update streams open for minutes on purpose and timing those to the end would look like slowness. Each request is filed under its route template (`/jobs/{job_id}`) and not its real path: that keeps ids out of the logs and keeps the table at one row per endpoint instead of one per job (the "cardinality" problem). It all lives in memory, so a single free container needs no extra monitoring service; the price is that request counts reset on restart.
+
+**Next up**
+Step 8.3: README polish (architecture diagram, demo GIF, results tables, how to run). Still waiting on Akshara: 8.1b (Hugging Face token, about 5 minutes) and 8.2b (a free Colab or Kaggle GPU run).
+
+---
+
 ## 2026-12-05 · Step 8.1a: Hugging Face Space deploy tooling
 
 **What I did**

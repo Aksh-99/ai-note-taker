@@ -65,6 +65,9 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     for var in ("NOTETAKER_OUTPUT_DIR", "NOTETAKER_API_MAX_UPLOAD_MB"):
         monkeypatch.delenv(var, raising=False)
+    # `notetaker serve` turns on JSON logging for the whole process, which
+    # would leak into later tests.
+    monkeypatch.setattr("notetaker.monitoring.configure_logging", lambda: None)
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -327,14 +330,15 @@ def test_startup_resumes_unfinished_jobs(store):
 
 def test_serve_starts_uvicorn(monkeypatch, capsys):
     calls = {}
-    fake_uvicorn = SimpleNamespace(run=lambda app, host, port: calls.update(
-        app=app, host=host, port=port))  # fmt: skip
+    fake_uvicorn = SimpleNamespace(run=lambda app, host, port, **kw: calls.update(
+        app=app, host=host, port=port, **kw))  # fmt: skip
     # Put a fake uvicorn in sys.modules so `import uvicorn` inside run_serve
     # picks it up and no real server starts.
     monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
     assert main(["serve", "--port", "8123", "-m", "tiny"]) == 0
     assert calls["host"] == "127.0.0.1"
     assert calls["port"] == 8123
+    assert calls["access_log"] is False  # our own JSON request log replaces it
     assert "/health" in {route.path for route in calls["app"].routes}
     # The served app runs the notes stage too, for uploads that ask for it.
     assert calls["app"].state.queue.runner.__qualname__.startswith("notes_runner")
