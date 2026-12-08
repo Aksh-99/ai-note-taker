@@ -47,6 +47,8 @@ data/finetune/
 
 # Generated transcripts, notes, and flashcards (NOTETAKER_OUTPUT_DIR default)
 outputs/
+# Output of the offline demo in the README
+demo_out/
 
 # Search indexes are generated from transcripts (vectorstore.py); rebuild them
 # instead of committing them.

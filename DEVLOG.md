@@ -4,6 +4,24 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-07 · Step 8.3a: README polish (diagram, results, quick start)
+
+**What I did**
+- Split Step 8.3 in two: 8.3a (this) and 8.3b (the demo GIF). Skipped 8.1b and 8.2b, which still need Akshara
+- Rewrote `README.md` as a short front page, from 490 lines to about 125: what it does, an architecture diagram, a quick start, results, and a map of the code
+- Moved the full command reference to `docs/usage.md`
+- Corrected claims that were not true yet. The old README implied the fine-tuned Whisper, its before/after results and a live demo already existed. The new one lists what still has to be run and how to run it
+- New `tests/test_docs.py` (8 tests): links and headings exist, every `notetaker` command in the docs is accepted by the real CLI, the search table matches `reports/hybrid.json`, and the modules named in the README exist
+- Checked by hand: the offline demo in the quick start runs, the diagram renders, and deliberately breaking a number, a link, a command and a module name each fails a test. `make check` passes (1253 tests, lint clean; the PyTorch tests run in CI)
+
+**How it works**
+A recruiter gives a README about a minute, so the front page answers "what is it, how does it work, does it work, can I run it" and the details live one click away. The diagram is Mermaid: a few lines of text that GitHub draws as a flowchart, so it can be edited and reviewed like code. The docs are also tested like code. The usual way documentation goes wrong is silently, when a flag is renamed or a report is regenerated and nobody updates the page. Here a test extracts every command from the docs and passes it to the program's own argument parser, which checks the spelling without running anything, and another compares the README's numbers with the JSON file the evaluation wrote. If they ever disagree, CI fails. The result worth remembering for an interview: BM25 found 91% of answers in the top five passages against 84% for the word-hashing baseline, but with only 26 questions one question is worth about 4 points, so that gap is suggestive and not conclusive.
+
+**Next up**
+Step 8.3b: a demo GIF of the web page. Still waiting on Akshara: 8.1b (Hugging Face token, about 5 minutes) and 8.2b (a free Colab or Kaggle GPU run).
+
+---
+
 ## 2026-12-06 · Step 8.2: Monitoring (request logs, latency, error rate)
 
 **What I did**
