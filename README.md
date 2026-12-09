@@ -11,6 +11,10 @@ Turn a lecture recording into notes, flashcards, a quiz, dated to-dos and a sear
 | "Problem set 3 is due next Friday" | A to-do list and a calendar file with the real date |
 | A question about any lecture | An answer that cites the lecture and timestamp |
 
+![The web page: upload a lecture, read the notes, flip a flashcard, take the quiz and search with timestamp citations](docs/demo.gif)
+
+_The web page, recorded by [`scripts/record_demo.py`](scripts/record_demo.py) on the sample lecture. To run offline it skips Whisper and replays the test fixture's stand-in LLM replies; everything else is the real app._
+
 ## How it works
 
 ```mermaid

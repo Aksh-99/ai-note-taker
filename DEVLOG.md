@@ -4,6 +4,27 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-08 · Step 8.3b: Demo GIF of the web page
+
+**What I did**
+- Skipped 8.1b and 8.2b again, which still need Akshara
+- New `scripts/record_demo.py`: starts the real app offline, clicks through it in a headless Chromium with Playwright, and writes `docs/demo.gif` (17 frames, about 680 KB). The walk-through: upload a recording with a title and class schedule, watch the job finish, read the notes, flip a flashcard, answer a quiz question, index the lecture and ask "How do you find the eigenvalues of a matrix?"
+- Two stand-ins make it run with no model and no key: the sample transcript replaces Whisper, and the test cassette replaces the LLM. The upload form, job queue, LangGraph pipeline, Study tab and search index are the production code
+- Before each click a red ring is drawn around the button, so a viewer can follow what happens between frames
+- The GIF is at the top of the README with a caption that says exactly how it was made. Honest caveat: the cassette is still seeded from hand-written stand-in replies (the page shows "replay:scripted"), so the notes in the GIF are not real model output yet. Re-recording the cassette from a free model and re-running the script fixes that with no code change
+- `docs/usage.md`: a "Re-record the demo GIF" section. `pillow` added to the dev extras, since the tests open the GIF
+- New `tests/test_record_demo.py` (7 tests, no browser): the demo settings match the cassette's recording settings, the offline runner really produces notes, flashcards, a quiz and a calendar file with no stage errors, the GIF writer keeps sizes and timings, the app builds, and the committed GIF is animated, 960 px wide, under 3 MB and linked from the README
+- Found and fixed a race while recording: clicking "Show answer" right after the job finished was undone by the page's own refresh. The script now waits one polling interval first
+- `make check` passes (1260 tests, lint clean)
+
+**How it works**
+Playwright is a library that controls a real browser from Python. The script finds elements the way a person would, by role and visible label ("the button called Ask"), which keeps working when Gradio changes its HTML. After each step it takes a screenshot; Pillow then shrinks the frames to 960 px and joins them into a looping GIF. A GIF can only hold 256 colours per frame, so each screenshot is "quantized" to its own best 256 colours, which is nearly lossless for flat web pages. Recording by script instead of by hand means the GIF can be refreshed in a minute after any UI change, and it doubles as an end-to-end test of the page in a real browser, something the unit tests (which call the Python handlers directly) never covered. Indeed it caught a real timing bug on the first run. The demo only works if the cassette still matches the prompts, so a fast CI test runs the same offline job without a browser: if someone edits a prompt, that test fails and says the demo is stale.
+
+**Next up**
+Step 8.4: write-up in `docs/case-study.md` (problem, approach, metrics, lessons). Still waiting on Akshara: 8.1b (Hugging Face token, about 5 minutes) and 8.2b (a free Colab or Kaggle GPU run).
+
+---
+
 ## 2026-12-07 · Step 8.3a: README polish (diagram, results, quick start)
 
 **What I did**

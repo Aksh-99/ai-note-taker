@@ -439,6 +439,15 @@ Each job is a folder under `outputs/jobs/<id>/` holding `job.json`, the upload a
 
 Jobs run on a background queue: `NOTETAKER_API_WORKERS` worker threads (1 by default, since each loads Whisper) take uploads oldest first, and at most `NOTETAKER_API_MAX_QUEUED` (20) may wait. When the server restarts, jobs that were waiting are queued again and jobs it was in the middle of are retried once; a job that was interrupted twice is marked `failed` instead of crashing the server on every start.
 
+#### Re-record the demo GIF
+
+The GIF at the top of the README is made by a script, so it can be refreshed after any change to the page. It starts the app offline (the sample transcript stands in for Whisper and the test cassette for the LLM), clicks through it in a headless Chromium with Playwright and writes `docs/demo.gif`:
+
+```bash
+pip install playwright && playwright install chromium   # once
+python scripts/record_demo.py --frames-dir /tmp/frames  # also keeps each PNG
+```
+
 #### Monitoring
 
 `GET /metrics` returns request counts, p50/p95/max latency (time to first byte) and error rate for every endpoint, plus how many jobs succeeded or failed:
