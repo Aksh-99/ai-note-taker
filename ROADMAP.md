@@ -74,4 +74,4 @@ Rule for every step: free/open models only, no paid API keys. Code must run and 
 - [ ] 8.2b Real results (needs Akshara to start a free Colab/Kaggle GPU session): run `notebooks/finetune_whisper_small.ipynb` with `SMOKE_TEST = False`, commit `reports/finetune.md` + `reports/finetune.json` + `reports/quantization.md` and put the headline numbers in the README (6.3b and 6.4 real runs)
 - [x] 8.3a README polish: short front page with architecture diagram, results tables and quick start; full command reference moved to `docs/usage.md`; tests that keep links, commands and numbers true
 - [x] 8.3b Demo GIF of the web page (upload, notes, flashcards, quiz, search), recorded by a script (`scripts/record_demo.py`, offline app + Playwright) and shown in the README
-- [ ] 8.4 Write-up: `docs/case-study.md` covering problem, approach, metrics, lessons
+- [x] 8.4 Write-up: `docs/case-study.md` covering problem, approach, metrics, lessons (numbers tested against the reports, linked from the README)

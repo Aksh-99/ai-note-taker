@@ -1,4 +1,5 @@
-"""Keep the README and the user guide true as the code changes (Step 8.3a).
+"""Keep the README, the user guide and the case study true as the code changes
+(Steps 8.3a and 8.4).
 
 Documentation rots silently: a file is renamed, a command is dropped, a report
 is regenerated, and nothing fails. These tests treat the docs like code, so a
@@ -15,7 +16,9 @@ import pytest
 from notetaker.cli import build_parser
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCS = [ROOT / "README.md", ROOT / "docs" / "usage.md"]
+DOCS = [ROOT / "README.md", ROOT / "docs" / "usage.md", ROOT / "docs" / "case-study.md"]
+# Documents that show the search results table, checked against the report.
+RESULT_TABLE_DOCS = [ROOT / "README.md", ROOT / "docs" / "case-study.md"]
 
 # Run every test below once per document, labelled with the file's name.
 each_doc = pytest.mark.parametrize("doc", DOCS, ids=lambda p: p.name)
@@ -115,14 +118,15 @@ def test_docs_have_no_em_dashes(doc):
     assert "—" not in doc.read_text(encoding="utf-8")
 
 
-def test_readme_search_results_match_the_report():
+@pytest.mark.parametrize("doc", RESULT_TABLE_DOCS, ids=lambda p: p.name)
+def test_search_results_tables_match_the_report(doc):
     report = json.loads((ROOT / "reports" / "hybrid.json").read_text(encoding="utf-8"))
     runs = {
         r["settings"]["retriever"]: r
         for r in report["runs"]
         if r["settings"]["max_words"] == 120
     }
-    # README row label -> the report entry that holds its numbers.
+    # Table row label -> the report entry that holds its numbers.
     sources = {
         "Random order": runs["vector"]["chance"],
         "Word hashing (baseline)": runs["vector"],
@@ -131,14 +135,14 @@ def test_readme_search_results_match_the_report():
     }
 
     rows = {}
-    for line in (ROOT / "README.md").read_text(encoding="utf-8").splitlines():
+    for line in doc.read_text(encoding="utf-8").splitlines():
         if line.startswith("|"):
             label, *cells = [c.strip().strip("*") for c in line.strip("|").split("|")]
             rows[label] = cells
 
     for label, run in sources.items():
         expected = [run["recall"]["1"], run["recall"]["5"], run["mrr"]]
-        # abs=0.00051: the report stores 4 decimals and the README shows 3, so
+        # abs=0.00051: the report stores 4 decimals and the docs show 3, so
         # rounding alone can move a value by half of the last digit shown.
         shown = [float(x) for x in rows[label]]
         assert shown == pytest.approx(expected, abs=0.00051), label

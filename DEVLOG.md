@@ -4,6 +4,25 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-09 · Step 8.4: Case study write-up
+
+**What I did**
+- Skipped 8.1b and 8.2b again, which still need Akshara
+- New `docs/case-study.md`, the long version of the project for a reader who has more than a minute: the problem and constraints, a short diagram, how each phase works (transcription, evaluation set, notes, agent, search, fine-tuning, serving), the results, and seven lessons
+- Results are honest: the search table is the real one from `reports/hybrid.json`, and a "Not measured yet" table lists the five questions that still need a model download or a GPU (Whisper baseline, LoRA before/after, int8 cost, MiniLM vs BM25, notes faithfulness) with where each answer will come from
+- Checked every claim against the code before writing it (for example: one JSON repair attempt, 120-word passages, 60 technical terms, CI on Python 3.10 and 3.12 plus a CPU PyTorch job)
+- `tests/test_docs.py` now covers the case study too: its links and headings must exist, its `notetaker` commands must parse, it has no em dashes, and its search table must match `reports/hybrid.json` (the table test now runs on both the README and the case study). Breaking one number and one link made both tests fail, as they should
+- README "More" section links to the case study
+- `make check` passes (1264 tests, lint clean)
+
+**How it works**
+A case study is written for an interviewer, so it is organised around decisions rather than files: what the constraint was, what I chose, and how I know it worked. The thread running through it is one design rule, "the LLM reads, code calculates": anything with a single right answer (dates, timestamps, quiz answer positions, citations) is computed by tested code, and the model only handles fuzzy language. The lessons section turns the build into talking points: build the evaluation before the model, split data by the unit you want to generalise to (lectures, like group k-fold), treat a 26-question set with humility (one question is 4 points), and fusing two retrievers only helps when their mistakes are uncorrelated. Because a write-up with numbers goes stale silently, the same tests that guard the README now guard this page: the table rows are parsed and compared with the evaluation's JSON, so regenerating a report without updating the text turns CI red.
+
+**Next up**
+Every step that can run here is done. What is left needs Akshara: 8.1b (create a Hugging Face token and add it to the repo, about 5 minutes, to put the demo online) and 8.2b (run the fine-tuning notebook on a free Colab or Kaggle GPU to fill in the "Not measured yet" table).
+
+---
+
 ## 2026-12-08 · Step 8.3b: Demo GIF of the web page
 
 **What I did**

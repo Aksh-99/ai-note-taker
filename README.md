@@ -126,5 +126,6 @@ The code for these is written and tested, but they need model downloads or a GPU
 ## More
 
 - [User guide](docs/usage.md): every command and setting
+- [Case study](docs/case-study.md): the problem, design decisions, metrics and lessons
 - [Roadmap](ROADMAP.md): what is done and what is next
 - [Dev log](DEVLOG.md): how each piece was built and why
