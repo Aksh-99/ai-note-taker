@@ -4,6 +4,21 @@ One entry per work session, newest first. Each entry covers what was built, how 
 
 ---
 
+## 2026-12-10 · Roadmap status: only Akshara's steps are left
+
+**What I did**
+- Checked the roadmap: every step that can run without a person is done (Phases 0 to 8, apart from 8.1b and 8.2b)
+- Did not add new steps on my own. The two open steps need an account, a token or a GPU session that only Akshara can start, so the nightly builder has nothing left to build until one of them is done or the roadmap gets new steps
+- No code changed tonight
+
+**How it works**
+The roadmap was written so that anything needing a human (a Hugging Face token for the live demo, a free Colab or Kaggle GPU for the real fine-tuning numbers) is its own step marked "needs Akshara". The nightly builder skips those and keeps going, which is why the rest of the project could finish first. Both open steps are already prepared: the deploy workflow only waits for `HF_SPACE_ID` and `HF_TOKEN`, and the notebook only needs `SMOKE_TEST = False`. Once they run, the README and case study tests will catch any number that does not match the new reports.
+
+**Next up**
+8.1b (about 5 minutes: create a free Hugging Face write token, add `HF_SPACE_ID` and `HF_TOKEN` to the repo, run the deploy workflow) and 8.2b (run `notebooks/finetune_whisper_small.ipynb` on a free GPU with `SMOKE_TEST = False`). To keep nightly builds going, add new unchecked steps to ROADMAP.md.
+
+---
+
 ## 2026-12-09 · Step 8.4: Case study write-up
 
 **What I did**
